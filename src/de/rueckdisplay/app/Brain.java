@@ -45,10 +45,14 @@ final class Brain {
     private long yieldAt, darkAt = -1, lastLaunch, shownAt, claimUntil = -1, freeUntil = NEVER, pauseUntil = NEVER;
     private long touchedAt = NEVER;  // letzte Berührung auf dem Rückdisplay
     private int fails, losses, darkTries, lifts; // darkTries: Versuche im Dunkeln, lifts: im Hellen, seit hinten umgeschaltet wurde
+    private boolean pinMode; // Stark fixieren: Xiaomi-Uhr aktiv wieder verdrängen statt aufzugeben
+    private int pinBurst;
+    private long pinBurstAt = NEVER;
     private final Brake starts = new Brake(MAX_STARTS), raises = new Brake(MAX_RAISES);
 
     Brain(Device d) { this.d = d; }
 
+    void setPinMode(boolean on) { pinMode = on; }
     boolean yielding() { return yielding; }
     void stop() { stopped = true; }
 
@@ -78,16 +82,22 @@ final class Brain {
     /** Auch bei ausgeschaltetem Rückdisplay startet das Fenster kurz und hält sofort wieder an. Das zählt nicht als gesehen. */
     void onShown() {
         launching = false; yielding = false; shownAt = d.now();
-        if (d.lit()) { darkTries = 0; lifts = 0; owed = false; doubt = false; }
+        if (d.lit()) { darkTries = 0; lifts = 0; owed = false; doubt = false; losses = 0; }
     }
-    void onTouched() { touchedAt = d.now(); }
-    void onHidden() { if (!stopped) d.later(900); }
+    void onTouched() {
+        touchedAt = d.now();
+        if (pinMode) freeUntil = Math.max(freeUntil, touchedAt + 6000);
+    }
+    void onHidden() { if (!stopped) d.later(pinMode && !yielding && d.lit() ? 220 : 900); }
     void onLitChanged() {
         if (stopped) return;
         boolean lit = d.lit();
         long now = d.now();
         lifts = 0;
-        if (lit) freeUntil = now + LOOK_MS; // jemand schaut nach hinten, vorn tippt also niemand
+        if (lit) {
+            freeUntil = now + LOOK_MS; // jemand schaut nach hinten, vorn tippt also niemand
+            if (pinMode && !yielding) doubt = true;
+        }
         else {
             doubt = true;
             freeUntil = now - touchedAt < TOUCH_MS ? now + TOUCH_MS : NEVER; // eben noch hinten getippt und selbst ausgeschaltet
@@ -153,6 +163,16 @@ final class Brain {
     /** Hinten ist an, aber etwas anderes ist vorn. */
     private void covered(long now) {
         if (owed || doubt || now < claimUntil) { fetch(false); return; }
+        if (pinMode) {
+            if (now - pinBurstAt > 15000) { pinBurst = 0; pinBurstAt = now; }
+            if (pinBurst < 6) {
+                pinBurst++;
+                freeUntil = Math.max(freeUntil, now + 2500);
+                d.log("Xiaomi-Anzeige verdrängt (Fixierung aktiv)");
+                fetch(false);
+                return;
+            }
+        }
         losses = now - shownAt < 5000 ? losses + 1 : 0;
         if (losses >= MAX_LOSSES) { d.log("Xiaomi holt sich das Rückdisplay immer wieder. Pause bis zum nächsten Entsperren."); return; }
         d.log("Etwas anderes ist vorn, Animation wartet" + (d.unlocked() ? "" : " (gesperrt)"));
