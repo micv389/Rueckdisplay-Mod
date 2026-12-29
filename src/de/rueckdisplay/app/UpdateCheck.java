@@ -244,7 +244,7 @@ final class UpdateCheck {
         return t.startsWith("v") || t.startsWith("V") ? ("v" + t.substring(1)) : ("v" + t);
     }
 
-    /** Vergleicht numerische Versionsteile (z. B. v1.27-Mod > 1.26-Mod). */
+    /** Vergleicht numerische Versionsteile (z. B. v1.29 > v1.28). */
     static boolean newer(String remoteTag, String localVersion) {
         List<Integer> r = nums(remoteTag);
         List<Integer> l = nums(localVersion);
