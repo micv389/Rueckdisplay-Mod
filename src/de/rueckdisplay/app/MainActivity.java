@@ -10,9 +10,12 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
+import android.text.InputType;
+import android.text.TextUtils;
 import android.view.Display;
 import android.view.Gravity;
 import android.view.View;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -25,45 +28,69 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** Die App auf dem großen Display: oben das Handy von hinten, darunter Hauptscreens, Uhr und Einstellungen. */
+/**
+ * Die App auf dem großen Display: oben das Handy von hinten und Zahnrad-Menü, darunter kompakte Hauptscreen-Auswahl
+ * (Web/Server, Dateien, Ordner & Animationen) und die Uhr-Kachel – alles ohne doppelte Einträge.
+ */
 public class MainActivity extends Page {
     private static final int PICK = 7, FOLDER = 8;
-    static final String VERSION = "1.12";
-    private static final List<String> LOOKS = Arrays.asList("fill", "cut", "player", "rot", "file"); // was das Handy oben anders aussehen lässt
+    static final String VERSION = "1.25-Mod";
+    private static final List<String> LOOKS = Arrays.asList("fill", "cut", "player", "rot", "file", "web");
+    private static final int[] WEB_SCALES = {0, 50, 60, 70, 85, 100};
+    private static final int[] WEB_RELOADS = {0, 15, 30, 60, 300};
+    private static final String[] WEB_CLOCKS = {"aus", "oben", "unten"};
+    private static final String[] WEB_OPTS = {"soft", "focus", "off"};
+
     static Runnable onScene; // hinten wurde ein anderer Hauptscreen gewählt
     private ScrollView all;
     private Phone phone;
-    private Choice speech;
-    private LinearLayout setup, gallery;
-    private TextView name, state, start, stop, busy, rotate, inbox, inboxInfo, log;
+    private FrameLayout gearBtn;
+    private Choice filterChoice;
+    private int filterMode = 0; // 0 = Alle, 1 = Web & Eigene, 2 = Animationen
+    private LinearLayout setup, quickBar, gallery;
+    private TextView name, state, start, stop, busy, quickFolderBtn;
     private FrameLayout clock;
-    private final Map<String, Card> cards = new LinkedHashMap<String, Card>(); // Kennung zu Kachel
-    private String shown = "";  // welche Hauptscreens die Galerie zeigt
-    private Scene now;          // welchen das Handy oben zeigt
-    private Sheet permits;      // die Liste zum Einrichten ist offen
-    private boolean asked;      // gerade in den Einstellungen für den Zugriff auf Mitteilungen
-    private boolean front, due; // due: Auffrischen steht schon an
+    private final Map<String, Card> cards = new LinkedHashMap<String, Card>();
+    private String shown = "";
+    private Scene now;
+    private Sheet permits;
+    private TextView activeLogView;
+    private boolean asked;
+    private boolean front, due;
     private final Runnable refresh = new Runnable() { public void run() { due = false; refresh(); }};
-    /** Viele Meldungen kurz nacheinander ergeben ein einziges Auffrischen. Derselbe Thread zeichnet auch das Rückdisplay. */
     private final Runnable soon = new Runnable() { public void run() { if (due) return; due = true; App.MAIN.postDelayed(refresh, 120); }};
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         if (!CrashActivity.report.isEmpty()) { startActivity(new Intent(this, CrashActivity.class)); finish(); return; }
         Scene.migrate(this);
+        filterMode = Math.max(0, Math.min(2, App.prefs(this).getInt("filter", 0)));
         hero();
+
         head(t("Hauptscreen wählen", "Choose a scene"));
+        String[] fNames = {t("Alle", "All"), t("Web & Eigene", "Web & Own"), t("Animationen", "Animations")};
+        filterChoice = add(new Choice(this, fNames, fNames, new Choice.Pick() { public void at(int i) {
+            setFilterMode(i);
+        }}), 12);
+        filterChoice.set(filterMode);
+
+        quickBar = add(new LinearLayout(this), 10);
+        quickBar.setOrientation(LinearLayout.HORIZONTAL);
+        buildQuickBar();
+
         busy = text("");
-        gallery = add(new LinearLayout(this), 14);
+        gallery = add(new LinearLayout(this), 12);
         gallery.setOrientation(LinearLayout.VERTICAL);
-        text(t("Drücke lange auf einen Hauptscreen, um seine Uhr anzupassen oder ihn zu entfernen.", "Long press a scene to customize its clock or to remove it."));
+        text(t("Tippe auf × zum Entfernen/Ausblenden · Lang drücken für Uhr & Bearbeiten.",
+               "Tap × to remove/hide · Long press for clock & edit."));
 
         head(t("Uhr und Datum", "Clock and date"));
         clock = add(new FrameLayout(this), 14);
-        if (Inbox.built(this)) music();
-        settings();
-        gestures();
-        help();
+
+        TextView foot = add(Ui.label(this, "Rückdisplay-Mod " + VERSION + "\nFork von Dustnator/rueckdisplay (MIT)", 13, Ui.GRAY, Fonts.plain(this)), 32);
+        foot.setGravity(Gravity.CENTER);
+        foot.setPadding(0, 0, 0, dp(30));
+
         all = new ScrollView(this);
         all.addView(root);
         all.setOnScrollChangeListener(new View.OnScrollChangeListener() { public void onScrollChange(View v, int x, int y, int ox, int oy) { animate(); }});
@@ -71,29 +98,82 @@ public class MainActivity extends Page {
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
         if (b == null) {
             Display r = App.rear(this);
-            App.log("App-Version " + VERSION);
+            App.log("App-Version " + VERSION + " · Fork von Dustnator/rueckdisplay");
             App.log(r == null ? "Kein Rückdisplay gefunden" : "Rückdisplay: " + App.describe(r));
         }
     }
 
-    // Aufbau der Seite
+    private void setFilterMode(int mode) {
+        int m = Math.max(0, Math.min(2, mode));
+        filterMode = m;
+        App.prefs(this).edit().putInt("filter", m).apply();
+        if (filterChoice != null) filterChoice.set(m);
+        shown = "";
+        fillGallery();
+    }
 
-    /** Oben: das Handy von hinten mit dem gewählten Hauptscreen, die Sprache, darunter Name und Knöpfe. */
+    private TextView quickActionBtn(String label, final Runnable r) {
+        TextView tv = Ui.label(this, label, 13, Ui.TEXT, Fonts.bold(this));
+        tv.setGravity(Gravity.CENTER);
+        tv.setSingleLine(true);
+        tv.setEllipsize(TextUtils.TruncateAt.END);
+        tv.setMinHeight(dp(44));
+        tv.setPadding(dp(8), dp(10), dp(8), dp(10));
+        tv.setBackground(Ui.plate(Ui.TILE, dp(14)));
+        tv.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { r.run(); }});
+        Ui.press(tv);
+        return tv;
+    }
+
+    private void buildQuickBar() {
+        quickBar.removeAllViews();
+        int gap = dp(8);
+        LinearLayout.LayoutParams p1 = new LinearLayout.LayoutParams(0, -2, 1.15f);
+        p1.rightMargin = gap;
+        quickBar.addView(quickActionBtn(t("+ Web / Server", "+ Web / Server"), new Runnable() { public void run() { openWebEditor(null); }}), p1);
+
+        LinearLayout.LayoutParams p2 = new LinearLayout.LayoutParams(0, -2, .85f);
+        p2.rightMargin = gap;
+        quickBar.addView(quickActionBtn(t("+ Datei", "+ File"), new Runnable() { public void run() { pick(); }}), p2);
+
+        quickFolderBtn = quickActionBtn(t("Ordner", "Folder"), new Runnable() { public void run() { askFolder(); }});
+        quickBar.addView(quickFolderBtn, new LinearLayout.LayoutParams(0, -2, 1f));
+        updateQuickBar();
+    }
+
+    private void updateQuickBar() {
+        if (quickBar == null) return;
+        quickBar.setVisibility(filterMode == 2 ? View.GONE : View.VISIBLE);
+        if (quickFolderBtn != null) {
+            boolean dir = Folder.chosen(this);
+            int n = dir ? Folder.scenes(this).size() : 0;
+            quickFolderBtn.setText(dir ? (Folder.name(this) + " (" + n + ")") : t("+ Ordner", "+ Folder"));
+        }
+    }
+
+    // Aufbau der Startseite
+
     private void hero() {
         FrameLayout f = new FrameLayout(this);
         phone = new Phone(this, false);
         phone.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { preview(); }});
         f.addView(phone, new FrameLayout.LayoutParams(-1, -2));
-        speech = new Choice(this, new String[]{"DE", "EN"}, new String[]{"Deutsch", "English"}, new Choice.Pick() { public void at(int i) { if (Lang.german() != (i == 0)) speak(i == 0); }});
-        speech.set(Lang.german() ? 0 : 1);
-        f.addView(speech, new FrameLayout.LayoutParams(dp(96), -2, Gravity.TOP | Gravity.RIGHT));
+
+        int btnSz = dp(42);
+        gearBtn = new FrameLayout(this);
+        gearBtn.setBackground(Ui.plate(Ui.TILE, btnSz / 2));
+        gearBtn.setContentDescription(t("Einstellungen & Menü", "Settings & Menu"));
+        gearBtn.addView(new Icon(this, Icon.GEAR), new FrameLayout.LayoutParams(-1, -1));
+        gearBtn.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { openSettingsMenu(); }});
+        Ui.press(gearBtn);
+        f.addView(gearBtn, new FrameLayout.LayoutParams(btnSz, btnSz, Gravity.TOP | Gravity.RIGHT));
         root.addView(f, new LinearLayout.LayoutParams(-1, -2));
 
-        name = add(Ui.label(this, "", 34, Ui.TEXT, Fonts.title(this)), -26);
+        name = add(Ui.label(this, "", 32, Ui.TEXT, Fonts.title(this)), -26);
         name.setGravity(Gravity.CENTER);
         state = add(Ui.label(this, "", 15, Ui.GRAY, Fonts.plain(this)), 4);
         state.setGravity(Gravity.CENTER);
-        LinearLayout two = add(new LinearLayout(this), 22);
+        LinearLayout two = add(new LinearLayout(this), 20);
         stop = Ui.pill(this, t("Stoppen", "Stop"), false, new Runnable() { public void run() {
             startService(new Intent(MainActivity.this, KeeperService.class).setAction(KeeperService.STOP));
             App.MAIN.postDelayed(refresh, 500);
@@ -113,75 +193,16 @@ public class MainActivity extends Page {
         setup.addView(why);
         setup.addView(Ui.pill(this, t("Dauerhaft einrichten", "Set up permanently"), true, new Runnable() { public void run() { onSetup(); }}), new LinearLayout.LayoutParams(-1, -2));
     }
+
     @Override void inset(int top) {
         phone.space(top + dp(44));
-        FrameLayout.LayoutParams p = (FrameLayout.LayoutParams) speech.getLayoutParams();
+        FrameLayout.LayoutParams p = (FrameLayout.LayoutParams) gearBtn.getLayoutParams();
         p.setMargins(0, top + dp(6), dp(SIDE), 0);
-        speech.setLayoutParams(p);
-    }
-
-    private void music() {
-        head(t("Musik und Hinweise", "Music and notices"));
-        inboxInfo = text("");
-        inbox = add(Ui.pill(this, t("Zugriff erlauben", "Allow access"), true, new Runnable() { public void run() { onInbox(); }}), 14);
-        LinearLayout l = tile();
-        check(l, t("Musik zeigen und steuern", "Show and control music"), null, "music", true);
-        check(l, t("Anrufe, Timer und Navigation", "Calls, timers and navigation"), null, "live", true);
-        check(l, t("Neue Nachrichten kurz zeigen", "Briefly show new messages"), t("Nur App und Absender", "App and sender only"), "messages", true);
-        check(l, t("Auch den Text der Nachrichten", "Also show the message text"), t("Hinten kann jeder mitlesen", "Anyone can read along on the back"), "messagetext", false);
-    }
-
-    private void settings() {
-        head(t("Einstellungen", "Settings"));
-        LinearLayout l = tile();
-        check(l, t("Rückdisplay anlassen", "Keep the rear display on"), t("Braucht mehr Akku", "Uses more battery"), "lit", false);
-        check(l, t("Von selbst starten", "Start by itself"), t("Nach einem Neustart des Handys", "After the phone restarts"), "auto", true);
-        check(l, t("Bildschirm füllen", "Fill the screen"), t("Sonst mit Rand", "Otherwise with borders"), "fill", true);
-        check(l, t("Kamerabereich aussparen", "Keep the camera area clear"), null, "cut", false);
-        check(l, t("Anderer Videoplayer", "Other video player"), t("Falls Videos schwarz bleiben", "If videos stay black"), "player", false);
-        rotate = row(l, t("Drehen", "Rotate"), null, new Runnable() { public void run() {
-            App.prefs(MainActivity.this).edit().putInt("rot", (App.rotation(MainActivity.this) + 90) % 360).apply();
-            changed("rot");
-        }});
-        row(l, t("Vorschau auf diesem Display", "Preview on this display"), null, new Runnable() { public void run() { preview(); }});
-    }
-
-    private void gestures() {
-        head(t("Gesten hinten", "Rear gestures"));
-        LinearLayout l = tile();
-        gesture(l, t("Lange drücken", "Long press"), t("Hauptscreen wählen", "Choose a scene"));
-        gesture(l, t("Tippen", "Tap"), t("Animation reagiert", "Animation reacts"));
-        gesture(l, t("Doppelt tippen", "Double tap"), t("Display aus oder an", "Display off or on"));
-        gesture(l, t("Seitlich wischen", "Swipe sideways"), t("Kamera", "Camera"));
-        gesture(l, t("Nach oben wischen", "Swipe up"), t("Xiaomi-Anzeige", "Xiaomi's screen"));
-        if (Inbox.built(this)) gesture(l, t("Musikkarte antippen", "Tap the music card"), t("Große Steuerung", "Large controls"));
-        text(t("Dein Hauptscreen kommt zurück, sobald das Rückdisplay dunkel wird. Ist es dunkel, tippe zuerst doppelt darauf.",
-                "Your scene comes back as soon as the rear display goes dark. If it is dark, double tap it first."));
-    }
-    private void gesture(LinearLayout l, String what, String effect) { row(l, what, null, Ui.label(this, effect, 15, Ui.GRAY, Fonts.plain(this)), null); }
-
-    private void help() {
-        head(t("Protokoll", "Log"));
-        LinearLayout l = tile();
-        row(l, t("Protokoll kopieren", "Copy log"), t("Für Fehlermeldungen, es bleibt auf dem Handy", "For bug reports, it stays on the phone"), new Runnable() { public void run() { copyLog(); }});
-        row(l, t("Protokoll leeren", "Clear log"), null, new Runnable() { public void run() {
-            App.clearLog();
-            refresh();
-            Toast.makeText(MainActivity.this, t("Protokoll geleert", "Log cleared"), Toast.LENGTH_SHORT).show();
-        }});
-        row(l, t("Protokoll ansehen", "View log"), null, new Runnable() { public void run() { log.setVisibility(log.getVisibility() == View.GONE ? View.VISIBLE : View.GONE); refresh(); }});
-        log = text("");
-        log.setTextSize(11);
-        log.setTypeface(Typeface.MONOSPACE);
-        log.setVisibility(View.GONE);
-        TextView foot = add(Ui.label(this, "Rückdisplay " + VERSION + "\n" + t("Beta, inoffizielles Hobbyprojekt", "Beta, unofficial hobby project"), 13, Ui.GRAY, Fonts.plain(this)), 36);
-        foot.setGravity(Gravity.CENTER);
-        foot.setPadding(0, 0, 0, dp(32));
+        gearBtn.setLayoutParams(p);
     }
 
     private void preview() { startActivity(new Intent(this, PreviewActivity.class)); }
 
-    /** Sprache wechseln: Diese Seite entsteht neu, die Uhr hinten und die Mitteilung ziehen mit. */
     private void speak(boolean german) {
         String s = Lang.choice(german);
         App.prefs(this).edit().putString("lang", s).apply();
@@ -192,9 +213,284 @@ public class MainActivity extends Page {
         recreate();
     }
 
-    // Kommen und Gehen
+    // =========================================================================
+    // ZAHNRAD-MENÜ (aufgeräumt, ohne doppelte Funktionen der Startseite)
+    // =========================================================================
+    private void openSettingsMenu() {
+        List<Scene> hid = Scene.hiddenBuiltins(this);
+        Sheet q = new Sheet(this, t("Einstellungen", "Settings"), "Rückdisplay-Mod " + VERSION + " · Fork");
+        q.row(t("Anzeige & Verhalten", "Display & behavior") + "  ›", Ui.TEXT, false, new Runnable() { public void run() { openDisplaySettings(); }});
+        if (Inbox.built(this)) {
+            q.row(t("Musik & Hinweise", "Music & notices") + "  ›", Ui.TEXT, false, new Runnable() { public void run() { openMusicSettings(); }});
+        }
+        if (!hid.isEmpty()) {
+            q.row(t("Ausgeblendete Szenen (", "Hidden scenes (") + hid.size() + ")  ›", Ui.TEXT, false, new Runnable() { public void run() { openHiddenScenes(); }});
+        }
+        q.row(t("Sprache: ", "Language: ") + (Lang.german() ? "Deutsch  ›" : "English  ›"), Ui.TEXT, false, new Runnable() { public void run() { speak(!Lang.german()); }});
+        q.row(t("Gesten hinten", "Rear gestures") + "  ›", Ui.TEXT, false, new Runnable() { public void run() { openGesturesSheet(); }});
+        q.row(t("Protokoll & Diagnose", "Log & diagnostics") + "  ›", Ui.TEXT, false, new Runnable() { public void run() { openLogSheet(); }});
+        ask(q.button(t("Schließen", "Close"), false, null));
+    }
 
-    /** Die Animation oben läuft nur, solange sie zu sehen ist. */
+    private LinearLayout sheetTile() {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setBackground(Ui.plate(0xFF222226, dp(16)));
+        return l;
+    }
+
+    private void openDisplaySettings() {
+        Sheet q = new Sheet(this, t("Anzeige & Verhalten", "Display & behavior"), null);
+        LinearLayout l = sheetTile();
+        check(l, t("Xiaomi-Uhr aktiv blocken", "Block Xiaomi watchface"), t("Holt deinen Screen sofort zurück, falls HyperOS ihn überdeckt", "Immediately reclaims the rear display if HyperOS overrides it"), "pin", true);
+        check(l, t("Wischen zu Xiaomi sperren", "Block swipe to Xiaomi"), t("Verhindert versehentliches Zurückspringen beim Tippen & Scrollen", "Prevents accidental exit while tapping or scrolling"), "lock_xiaomi", true);
+        check(l, t("Rückdisplay anlassen", "Keep the rear display on"), t("Braucht mehr Akku", "Uses more battery"), "lit", false);
+        check(l, t("Von selbst starten", "Start by itself"), t("Nach einem Neustart des Handys", "After the phone restarts"), "auto", true);
+        check(l, t("Bildschirm füllen", "Fill the screen"), t("Sonst mit Rand", "Otherwise with borders"), "fill", true);
+        check(l, t("Kamerabereich aussparen", "Keep the camera area clear"), null, "cut", false);
+        check(l, t("Anderer Videoplayer", "Other video player"), t("Falls Videos schwarz bleiben", "If videos stay black"), "player", false);
+        final TextView[] rotRef = new TextView[1];
+        rotRef[0] = row(l, t("Drehen", "Rotate"), null, new Runnable() { public void run() {
+            App.prefs(MainActivity.this).edit().putInt("rot", (App.rotation(MainActivity.this) + 90) % 360).apply();
+            if (rotRef[0] != null) rotRef[0].setText(App.rotation(MainActivity.this) + "°  ›");
+            changed("rot");
+        }});
+        rotRef[0].setText(App.rotation(this) + "°  ›");
+        q.add(l, 16);
+        ask(q.button(t("Fertig", "Done"), true, null));
+    }
+
+    private void openMusicSettings() {
+        boolean listens = Inbox.allowed(this);
+        String desc = listens
+                ? t("Läuft Musik, erscheint hinten eine Karte mit Cover und Tasten. Antippen vergrößert sie.",
+                    "While music is playing, a card with cover and controls appears on the back. Tap it to enlarge it.")
+                : t("Zeigt über der Animation Musik, Anrufe, Timer, Navigation und neue Nachrichten. Dafür wird Zugriff auf Mitteilungen benötigt.",
+                    "Shows music, calls, timers, navigation and new messages on top of the animation. Requires notification access.");
+        Sheet q = new Sheet(this, t("Musik & Hinweise", "Music & notices"), desc);
+        if (!listens) {
+            q.add(Ui.pill(this, t("Zugriff erlauben", "Allow access"), true, new Runnable() { public void run() { onInbox(); }}), 14);
+        }
+        LinearLayout l = sheetTile();
+        check(l, t("Musik zeigen und steuern", "Show and control music"), null, "music", true);
+        check(l, t("Anrufe, Timer und Navigation", "Calls, timers and navigation"), null, "live", true);
+        check(l, t("Neue Nachrichten kurz zeigen", "Briefly show new messages"), t("Nur App und Absender", "App and sender only"), "messages", true);
+        check(l, t("Auch den Text der Nachrichten", "Also show the message text"), t("Hinten kann jeder mitlesen", "Anyone can read along on the back"), "messagetext", false);
+        q.add(l, 16);
+        ask(q.button(t("Fertig", "Done"), false, null));
+    }
+
+    private void openHiddenScenes() {
+        List<Scene> hid = Scene.hiddenBuiltins(this);
+        Sheet q = new Sheet(this, t("Ausgeblendete Szenen", "Hidden scenes"),
+                t("Tippe auf eine Szene, um sie wieder in der Auswahl einzublenden.", "Tap a scene to restore it to the selection."));
+        for (final Scene s : hid) {
+            q.row("+  " + s.title(), Ui.TEXT, false, new Runnable() { public void run() {
+                Scene.unhideBuiltin(MainActivity.this, s.id);
+                shown = "";
+                fillGallery();
+                Toast.makeText(MainActivity.this, s.title() + t(" wiederhergestellt", " restored"), Toast.LENGTH_SHORT).show();
+            }});
+        }
+        if (hid.size() > 1) {
+            q.button(t("Alle wiederherstellen", "Restore all"), true, new Runnable() { public void run() {
+                Scene.unhideAllBuiltins(MainActivity.this);
+                shown = "";
+                fillGallery();
+                Toast.makeText(MainActivity.this, t("Alle Standard-Szenen wiederhergestellt", "All built-in scenes restored"), Toast.LENGTH_SHORT).show();
+            }});
+        }
+        ask(q.button(t("Schließen", "Close"), false, null));
+    }
+
+    private void openGesturesSheet() {
+        Sheet q = new Sheet(this, t("Gesten hinten", "Rear gestures"),
+                t("Dein Hauptscreen kommt zurück, sobald das Rückdisplay dunkel wird. Ist es dunkel, tippe zuerst doppelt darauf.",
+                  "Your scene comes back as soon as the rear display goes dark. If it is dark, double tap it first."));
+        LinearLayout l = sheetTile();
+        gesture(l, t("Lange drücken", "Long press"), t("Hauptscreen wählen", "Choose a scene"));
+        gesture(l, t("Tippen", "Tap"), t("Animation reagiert", "Animation reacts"));
+        gesture(l, t("Doppelt tippen", "Double tap"), t("Display aus oder an", "Display off or on"));
+        gesture(l, t("Seitlich wischen", "Swipe sideways"), t("Kamera", "Camera"));
+        gesture(l, t("Nach oben wischen", "Swipe up"), App.lockXiaomi(this) ? t("Gesperrt (über Mitteilung erreichbar)", "Blocked (available in notification)") : t("Xiaomi-Anzeige", "Xiaomi's screen"));
+        if (Inbox.built(this)) gesture(l, t("Musikkarte antippen", "Tap the music card"), t("Große Steuerung", "Large controls"));
+        q.add(l, 16);
+        ask(q.button(t("Schließen", "Close"), true, null));
+    }
+    private void gesture(LinearLayout l, String what, String effect) { row(l, what, null, Ui.label(this, effect, 14, Ui.GRAY, Fonts.plain(this)), null); }
+
+    private void openLogSheet() {
+        Sheet q = new Sheet(this, t("Protokoll & Diagnose", "Log & diagnostics"),
+                t("Bleibt lokal auf dem Handy. Nützlich zur Fehlersuche.", "Stays locally on your phone. Useful for troubleshooting."));
+        q.row(t("Protokoll kopieren", "Copy log"), Ui.TEXT, true, new Runnable() { public void run() { copyLog(); }});
+        q.row(t("Protokoll leeren", "Clear log"), Ui.RED, true, new Runnable() { public void run() {
+            App.clearLog();
+            if (activeLogView != null) activeLogView.setText(t("(Protokoll ist leer)", "(Log is empty)"));
+            Toast.makeText(MainActivity.this, t("Protokoll geleert", "Log cleared"), Toast.LENGTH_SHORT).show();
+        }});
+        String txt = App.logText();
+        TextView tv = Ui.label(this, txt.isEmpty() ? t("(Protokoll ist leer)", "(Log is empty)") : txt, 11, Ui.GRAY, Typeface.MONOSPACE);
+        tv.setPadding(dp(12), dp(12), dp(12), dp(12));
+        tv.setBackground(Ui.plate(Ui.BLACK, dp(12)));
+        activeLogView = tv;
+        q.add(tv, 14);
+        ask(q.button(t("Schließen", "Close"), false, new Runnable() { public void run() { activeLogView = null; }}));
+    }
+
+    // =========================================================================
+    // WEB-SEITE / SERVER MANAGER DIREKT IN DER APP
+    // =========================================================================
+    private EditText styledInput(String hint, String value, boolean isUrl) {
+        EditText et = new EditText(this);
+        et.setHint(hint);
+        et.setHintTextColor(Ui.GRAY);
+        et.setTextColor(Ui.TEXT);
+        et.setTextSize(15);
+        et.setTypeface(Fonts.plain(this));
+        et.setSingleLine(true);
+        et.setInputType(isUrl ? (InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI)
+                : (InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES));
+        et.setPadding(dp(14), dp(12), dp(14), dp(12));
+        et.setBackground(Ui.plate(Ui.BLACK, dp(12)));
+        if (value != null && !value.isEmpty()) et.setText(value);
+        return et;
+    }
+
+    private TextView miniChip(String label, final Runnable r) {
+        TextView tv = Ui.label(this, label, 12, Ui.TEXT, Fonts.bold(this));
+        tv.setPadding(dp(11), dp(7), dp(11), dp(7));
+        tv.setBackground(Ui.plate(Ui.LINE, dp(14)));
+        tv.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { r.run(); }});
+        Ui.press(tv);
+        return tv;
+    }
+
+    private static int findIdx(int[] arr, int val, int def) {
+        for (int i = 0; i < arr.length; i++) if (arr[i] == val) return i;
+        return def;
+    }
+    private static int findIdx(String[] arr, String val, int def) {
+        for (int i = 0; i < arr.length; i++) if (arr[i].equals(val)) return i;
+        return def;
+    }
+    private String fmtReload(int sec) {
+        if (sec <= 0) return t("Aus", "Off");
+        if (sec >= 60 && sec % 60 == 0) return (sec / 60) + " Min.";
+        return sec + " Sek.";
+    }
+    private String fmtClockMode(String cm) {
+        if ("oben".equals(cm)) return t("Oben", "Top");
+        if ("unten".equals(cm)) return t("Unten", "Bottom");
+        return t("Aus", "Off");
+    }
+    private String fmtScale(int sc) {
+        return sc <= 0 ? t("Auto (Einpassen)", "Auto (Fit)") : (sc + " %");
+    }
+    private String fmtOptMode(String om) {
+        if ("focus".equals(om)) return t("Fokus (Kopf/Fuß aus)", "Focus (Hide header)");
+        if ("off".equals(om)) return t("Aus (Original)", "Off (Original)");
+        return t("Sanft (Auto-Fit)", "Soft (Auto-fit)");
+    }
+
+    private void openWebEditor(final Scene editing) {
+        final boolean isEdit = (editing != null && editing.webUrl());
+        final int[] scaleIdx = { isEdit ? findIdx(WEB_SCALES, editing.scale, 0) : 0 };
+        final int[] optIdx = { isEdit ? findIdx(WEB_OPTS, editing.optMode, 0) : 0 };
+        final int[] reloadIdx = { isEdit ? findIdx(WEB_RELOADS, editing.reloadSec, 0) : 0 };
+        final boolean[] safeArea = { !isEdit || editing.safeArea };
+        final int[] clockIdx = { isEdit ? findIdx(WEB_CLOCKS, editing.clockMode, 0) : 0 };
+
+        final Sheet q = new Sheet(this,
+                isEdit ? t("Web-Seite bearbeiten", "Edit web page") : t("Web-Seite / Server hinzufügen", "Add website / server"),
+                t("Zeigt lokale Server (z. B. 192.168.x.x:Port) oder Webadressen direkt auf dem Rückdisplay.",
+                  "Displays local servers (e.g. 192.168.x.x:port) or websites directly on the rear display."));
+
+        final EditText inpName = styledInput(t("Name (z. B. Dashboard)", "Name (e.g. Dashboard)"), isEdit ? editing.title() : "", false);
+        final EditText inpUrl = styledInput("http://192.168.x.x:Port/ oder https://…", isEdit ? editing.url : "", true);
+
+        if (!isEdit) {
+            LinearLayout chips = new LinearLayout(this);
+            chips.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-2, -2);
+            cp.rightMargin = dp(8);
+            chips.addView(miniChip("http://192.168.", new Runnable() { public void run() {
+                inpUrl.setText("http://192.168.");
+                inpUrl.setSelection(inpUrl.getText().length());
+                inpUrl.requestFocus();
+            }}), cp);
+            chips.addView(miniChip("http://", new Runnable() { public void run() {
+                inpUrl.setText("http://");
+                inpUrl.setSelection(7);
+                inpUrl.requestFocus();
+            }}), cp);
+            chips.addView(miniChip("https://", new Runnable() { public void run() {
+                inpUrl.setText("https://");
+                inpUrl.setSelection(8);
+                inpUrl.requestFocus();
+            }}));
+            q.add(chips, 14);
+        }
+
+        q.add(Ui.label(this, t("Name", "Name"), 13, Ui.GRAY, Fonts.bold(this)), 14);
+        q.add(inpName, 6);
+        q.add(Ui.label(this, t("Adresse (URL oder lokale IP:Port)", "Address (URL or local IP:port)"), 13, Ui.GRAY, Fonts.bold(this)), 12);
+        q.add(inpUrl, 6);
+
+        final int rScale = q.rowCount();
+        q.row(t("Zoom: ", "Zoom: ") + fmtScale(WEB_SCALES[scaleIdx[0]]), Ui.TEXT, true, new Runnable() { public void run() {
+            scaleIdx[0] = (scaleIdx[0] + 1) % WEB_SCALES.length;
+            q.rename(rScale, t("Zoom: ", "Zoom: ") + fmtScale(WEB_SCALES[scaleIdx[0]]));
+        }});
+        final int rOpt = q.rowCount();
+        q.row(t("Darstellung: ", "Layout: ") + fmtOptMode(WEB_OPTS[optIdx[0]]), Ui.TEXT, true, new Runnable() { public void run() {
+            optIdx[0] = (optIdx[0] + 1) % WEB_OPTS.length;
+            q.rename(rOpt, t("Darstellung: ", "Layout: ") + fmtOptMode(WEB_OPTS[optIdx[0]]));
+        }});
+        final int rReload = q.rowCount();
+        q.row(t("Auto-Reload: ", "Auto-reload: ") + fmtReload(WEB_RELOADS[reloadIdx[0]]), Ui.TEXT, true, new Runnable() { public void run() {
+            reloadIdx[0] = (reloadIdx[0] + 1) % WEB_RELOADS.length;
+            q.rename(rReload, t("Auto-Reload: ", "Auto-reload: ") + fmtReload(WEB_RELOADS[reloadIdx[0]]));
+        }});
+        final int rSafe = q.rowCount();
+        q.row(t("Kamerabereich links aussparen: ", "Avoid left camera area: ") + (safeArea[0] ? t("Ein", "On") : t("Aus", "Off")), Ui.TEXT, true, new Runnable() { public void run() {
+            safeArea[0] = !safeArea[0];
+            q.rename(rSafe, t("Kamerabereich links aussparen: ", "Avoid left camera area: ") + (safeArea[0] ? t("Ein", "On") : t("Aus", "Off")));
+        }});
+        final int rClock = q.rowCount();
+        q.row(t("Uhr auf dieser Seite: ", "Clock on this page: ") + fmtClockMode(WEB_CLOCKS[clockIdx[0]]), Ui.TEXT, true, new Runnable() { public void run() {
+            clockIdx[0] = (clockIdx[0] + 1) % WEB_CLOCKS.length;
+            q.rename(rClock, t("Uhr auf dieser Seite: ", "Clock on this page: ") + fmtClockMode(WEB_CLOCKS[clockIdx[0]]));
+        }});
+
+        q.button(isEdit ? t("Speichern", "Save") : t("Speichern & anzeigen", "Save & show"), true, new Runnable() { public void run() {
+            String rawUrl = inpUrl.getText().toString().trim();
+            if (rawUrl.isEmpty()) {
+                Toast.makeText(MainActivity.this, t("Bitte eine URL oder IP eingeben", "Please enter a URL or IP"), Toast.LENGTH_SHORT).show();
+                return;
+            }
+            Scene saved = Scene.saveWeb(
+                    MainActivity.this,
+                    isEdit ? editing.id : null,
+                    inpName.getText().toString(),
+                    rawUrl,
+                    WEB_SCALES[scaleIdx[0]],
+                    WEB_RELOADS[reloadIdx[0]],
+                    safeArea[0],
+                    WEB_CLOCKS[clockIdx[0]],
+                    WEB_OPTS[optIdx[0]]
+            );
+            Scene.select(MainActivity.this, saved);
+            if (filterMode == 2) setFilterMode(0);
+            else { shown = ""; fillGallery(); }
+            changed("web");
+            Toast.makeText(MainActivity.this, saved.title() + t(" gespeichert", " saved"), Toast.LENGTH_SHORT).show();
+        }});
+        ask(q.button(t("Abbrechen", "Cancel"), false, null));
+    }
+
+    // =========================================================================
+    // KOMMEN UND GEHEN
+    // =========================================================================
     private void animate() { phone.play(front && all.getScrollY() <= phone.getHeight() * 3 / 4); }
     @Override protected void onStart() { super.onStart(); front = true; animate(); }
     @Override protected void onStop() { super.onStop(); front = false; phone.rest(); Thumbs.trim(); }
@@ -202,11 +498,11 @@ public class MainActivity extends Page {
     @Override protected void onResume() {
         super.onResume();
         App.logListener = soon;
-        onScene = new Runnable() { public void run() { fillGallery(); }};
+        onScene = new Runnable() { public void run() { shown = ""; fillGallery(); }};
         Folder.onProgress = new Runnable() { public void run() { showBusy(Folder.progress); }};
         showBusy(Folder.progress);
         fillGallery();
-        phone.restyle(); // vielleicht gerade auf der Seite für die Uhr geändert
+        phone.restyle();
         refresh();
         if (asked && Inbox.allowed(this)) { asked = false; changed("inbox"); }
         if (permits != null) marks();
@@ -219,7 +515,6 @@ public class MainActivity extends Page {
         due = false;
     }
 
-    /** Alles, was sich ändern kann, auf den neuesten Stand bringen. */
     private void refresh() {
         boolean rear = App.rear(this) != null, runs = KeeperService.running();
         state.setText(!rear ? t("Kein Rückdisplay gefunden", "No rear display found") : runs ? t("Läuft auf dem Rückdisplay", "Running on the rear display") : t("Noch nicht auf dem Rückdisplay", "Not on the rear display yet"));
@@ -229,71 +524,94 @@ public class MainActivity extends Page {
         start.setAlpha(rear ? 1 : .4f);
         stop.setVisibility(runs ? View.VISIBLE : View.GONE);
         setup.setVisibility(Permits.all(this) ? View.GONE : View.VISIBLE);
-        rotate.setText(App.rotation(this) + "°  ›");
-        if (inbox != null) {
-            boolean listens = Inbox.allowed(this);
-            inboxInfo.setText(listens ? t("Läuft Musik, erscheint hinten eine Karte mit Cover und Tasten. Antippen vergrößert sie.",
-                            "While music is playing, a card with cover and controls appears on the back. Tap it to enlarge it.")
-                    : t("Zeigt über der Animation, was gerade läuft (Spotify und andere), dazu Anrufe, Timer, Navigation und neue Nachrichten. Dafür braucht die App den Zugriff auf Mitteilungen.",
-                            "Shows what is playing (Spotify and others) on top of the animation, plus calls, timers, navigation and new messages. For that the app needs access to notifications."));
-            inbox.setVisibility(listens ? View.GONE : View.VISIBLE);
+        if (activeLogView != null) {
+            String txt = App.logText();
+            activeLogView.setText(txt.isEmpty() ? t("(Protokoll ist leer)", "(Log is empty)") : txt);
         }
-        if (log.getVisibility() == View.VISIBLE) log.setText(App.logText());
     }
 
-    /** Ein anderer Hauptscreen oder eine Einstellung, die ihn verändert. */
     @Override void changed(String key) {
         if (key.equals("auto")) return;
+        if (key.equals("pin") || key.equals("lock_xiaomi")) { KeeperService.syncSettings(); return; }
         refresh();
         if (LOOKS.contains(key)) phone.show(now, true);
         if (KeeperService.running() && !KeeperService.refreshed()) show();
     }
     private void show() { startService(new Intent(this, KeeperService.class)); App.MAIN.postDelayed(refresh, 400); }
 
-    // Hauptscreens
-
-    /** Zuerst Eigenes, dann alle Hauptscreens in zwei Spalten. Neu entsteht nur, was sich geändert hat. */
+    // =========================================================================
+    // HAUPTSCREENS & GALERIE (symmetrische 2-Spalten-Galerie + eigene Quick-Bar)
+    // =========================================================================
     private void fillGallery() {
-        List<Scene> all = Scene.all(this);
-        StringBuilder ids = new StringBuilder(Folder.name(this)).append(Folder.chosen(this));
-        for (Scene s : all) ids.append('\n').append(s.id);
+        if (filterChoice != null) filterChoice.set(filterMode);
+        updateQuickBar();
+
+        List<Scene> allScenes = Scene.all(this);
+        List<Scene> filtered = new ArrayList<Scene>();
+        for (Scene s : allScenes) {
+            if (filterMode == 1 && s.builtin()) continue;
+            if (filterMode == 2 && !s.builtin()) continue;
+            filtered.add(s);
+        }
+
+        StringBuilder ids = new StringBuilder().append(filterMode).append('|').append(Folder.name(this)).append(Folder.chosen(this));
+        for (Scene s : filtered) {
+            ids.append('\n').append(s.id).append('|').append(s.title()).append('|').append(s.url);
+        }
+
         if (!shown.equals(ids.toString())) {
             shown = ids.toString();
             cards.clear();
             gallery.removeAllViews();
-            boolean dir = Folder.chosen(this);
-            Card file = card(new Icon(this, Icon.PLUS), t("Eigene Datei", "Your own file"), new Runnable() { public void run() { pick(); }});
-            Card folder = card(new Icon(this, Icon.FOLDER), dir ? Folder.name(this) : t("Eigener Ordner", "Your own folder"), new Runnable() { public void run() { askFolder(); }});
-            file.note(t("Video, Bild oder HTML", "Video, image or HTML"));
-            folder.note(dir ? scenes() : t("Alles darin auf einmal", "Everything in it at once"));
-            place(0, file);
-            place(1, folder);
-            for (int i = 0; i < all.size(); i++) {
-                final Scene s = all.get(i);
-                ImageView picture = new ImageView(this);
-                Thumbs.into(picture, s);
-                Card c = card(picture, s.title(), new Runnable() { public void run() { choose(s); }});
-                c.setOnLongClickListener(new View.OnLongClickListener() { public boolean onLongClick(View v) { askScene(s); return true; }});
-                cards.put(s.id, c);
-                place(i + 2, c);
+
+            if (filtered.isEmpty()) {
+                TextView empty = Ui.label(this,
+                        filterMode == 1
+                                ? t("Noch keine eigenen Web-Seiten oder Dateien.\nTippe oben auf + Web / Server, + Datei oder + Ordner.",
+                                    "No custom web pages or files yet.\nTap + Web / Server, + File or + Folder above.")
+                                : t("Alle Standard-Animationen sind ausgeblendet.\nIm Zahnrad-Menü kannst du sie wiederherstellen.",
+                                    "All built-in animations are hidden.\nYou can restore them in the gear menu."),
+                        14, Ui.GRAY, Fonts.plain(this));
+                empty.setGravity(Gravity.CENTER);
+                empty.setPadding(dp(18), dp(22), dp(18), dp(22));
+                empty.setBackground(Ui.plate(Ui.TILE, dp(18)));
+                gallery.addView(empty, new LinearLayout.LayoutParams(-1, -2));
+            } else {
+                for (int i = 0; i < filtered.size(); i++) {
+                    final Scene s = filtered.get(i);
+                    ImageView picture = new ImageView(this);
+                    Thumbs.into(picture, s);
+                    Card c = card(picture, s.title(), new Runnable() { public void run() { choose(s); }});
+                    if (s.webUrl()) c.note(Scene.shortUrl(s.url));
+                    c.setOnLongClickListener(new View.OnLongClickListener() { public boolean onLongClick(View v) { askScene(s); return true; }});
+                    if (!s.folder) {
+                        c.onRemove(new Runnable() { public void run() { askRemove(s); }});
+                    }
+                    cards.put(s.id, c);
+                    place(i, c);
+                }
             }
         }
-        String before = now == null ? "" : now.id;
+
+        String beforeKey = now == null ? "" : (now.id + "|" + now.url + "|" + now.scale + "|" + now.safeArea + "|" + now.reloadSec + "|" + now.clockMode + "|" + now.optMode);
         now = Scene.current(this);
+        String afterKey = now.id + "|" + now.url + "|" + now.scale + "|" + now.safeArea + "|" + now.reloadSec + "|" + now.clockMode + "|" + now.optMode;
         for (Map.Entry<String, Card> e : cards.entrySet()) e.getValue().select(e.getKey().equals(now.id));
-        if (!now.id.equals(before)) {
+        if (!afterKey.equals(beforeKey)) {
             phone.show(now, true);
             phone.setContentDescription("Rückdisplay, " + now.title() + t(". Antippen für die Vorschau", ". Tap for the preview"));
         }
         name.setText(now.title());
         fillClock();
     }
+
     private Card card(View inside, String title, final Runnable r) {
         Card c = new Card(this, inside, title, dp(20), dp(14), inside instanceof ImageView);
         c.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { r.run(); }});
         Ui.press(c);
         return c;
     }
+
     private void place(int i, Card c) {
         int gap = dp(12), w = (getResources().getDisplayMetrics().widthPixels - 2 * dp(SIDE) - gap) / 2;
         LinearLayout row = i % 2 == 0 ? new LinearLayout(this) : (LinearLayout) gallery.getChildAt(i / 2);
@@ -313,30 +631,54 @@ public class MainActivity extends Page {
         changed("scene");
     }
 
-    /** Kachel mit einer Probe der Uhr, wie sie auf dem gewählten Hauptscreen aussieht. */
     private void fillClock() {
         Look l = Look.of(this, now);
         clock.removeAllViews();
         Card c = card(new Sample(this, l.style, l.ink, 1), t("Schrift, Farbe und Größe", "Font, color and size"), new Runnable() { public void run() { openClock(now); }});
-        c.note(!l.show ? t("Ausgeblendet", "Hidden") : l.style.name() + ", " + (Look.single(this, now) ? t("nur für ", "only for ") + now.title() : t("für alle Hauptscreens", "for all scenes")));
+        c.note((!l.show || now.noClock) ? t("Ausgeblendet", "Hidden") : l.style.name() + ", " + (Look.single(this, now) ? t("nur für ", "only for ") + now.title() : t("für alle Hauptscreens", "for all scenes")));
         clock.addView(c, new FrameLayout.LayoutParams(-1, dp(132)));
     }
     private void openClock(Scene s) { startActivity(new Intent(this, ClockActivity.class).putExtra("scene", s.id)); }
 
-    /** Lange auf einen Hauptscreen gedrückt. */
     private void askScene(final Scene s) {
-        Sheet q = new Sheet(this, s.title(), s.folder ? t("Diese Szene kommt aus deinem Ordner. Lösche oder verschiebe die Datei dort, dann verschwindet sie auch hier.",
-                "This scene comes from your folder. Delete or move the file there and it disappears here too.") : null);
-        q.row(t("Auswählen", "Select"), Ui.TEXT, false, new Runnable() { public void run() { choose(s); }});
+        String sub = s.folder
+                ? t("Diese Szene kommt aus deinem Ordner. Lösche oder verschiebe die Datei dort, dann verschwindet sie auch hier.",
+                    "This scene comes from your folder. Delete or move the file there and it disappears here too.")
+                : (s.webUrl() ? s.url : null);
+        Sheet q = new Sheet(this, s.title(), sub);
+        if (now == null || !s.id.equals(now.id)) {
+            q.row(t("Auswählen", "Select"), Ui.TEXT, false, new Runnable() { public void run() { choose(s); }});
+        }
+        if (s.webUrl()) q.row(t("Adresse & Optionen bearbeiten", "Edit URL & options"), Ui.TEXT, false, new Runnable() { public void run() { openWebEditor(s); }});
         q.row(t("Uhr dafür anpassen", "Customize its clock"), Ui.TEXT, false, new Runnable() { public void run() { openClock(s); }});
-        if (s.own() && !s.folder) q.row(t("Entfernen", "Remove"), Ui.RED, false, new Runnable() { public void run() { askRemove(s); }});
+        if (!s.folder) {
+            q.row(s.builtin() ? t("Ausblenden", "Hide") : t("Entfernen", "Remove"), Ui.RED, false, new Runnable() { public void run() { askRemove(s); }});
+        }
         ask(q.button(t("Abbrechen", "Cancel"), false, null));
     }
+
     private void askRemove(final Scene s) {
-        ask(new Sheet(this, s.title(), t("Aus der Auswahl entfernen? Deine Originaldatei bleibt erhalten.", "Remove it from the selection? Your original file is kept."))
-                .button(t("Entfernen", "Remove"), true, new Runnable() { public void run() {
+        String msg;
+        String btnTxt;
+        if (s.builtin()) {
+            msg = t("Diese Standard-Szene aus der Auswahl ausblenden? Du kannst sie jederzeit im Zahnrad-Menü wiederherstellen.",
+                    "Hide this built-in scene from the selection? You can restore it anytime from the gear menu.");
+            btnTxt = t("Ausblenden", "Hide");
+        } else if (s.webUrl()) {
+            msg = t("Diese Web-/Server-Verknüpfung wirklich entfernen?", "Really remove this web/server entry?");
+            btnTxt = t("Entfernen", "Remove");
+        } else {
+            msg = t("Aus der Auswahl entfernen? Deine Originaldatei bleibt erhalten.", "Remove it from the selection? Your original file is kept.");
+            btnTxt = t("Entfernen", "Remove");
+        }
+        ask(new Sheet(this, s.title(), msg)
+                .button(btnTxt, true, new Runnable() { public void run() {
                     boolean active = Scene.current(MainActivity.this).id.equals(s.id);
-                    Scene.remove(MainActivity.this, s);
+                    if (!Scene.remove(MainActivity.this, s)) {
+                        Toast.makeText(MainActivity.this, t("Mindestens eine Szene muss sichtbar bleiben.", "At least one scene must remain visible."), Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    shown = "";
                     fillGallery();
                     if (active) changed("scene");
                 }}).button(t("Abbrechen", "Cancel"), false, null));
@@ -385,6 +727,7 @@ public class MainActivity extends Page {
                 .button(t("Entfernen", "Remove"), true, new Runnable() { public void run() {
                     boolean active = Scene.current(MainActivity.this).folder;
                     Folder.forget(MainActivity.this);
+                    shown = "";
                     fillGallery();
                     if (active) changed("scene");
                 }}).button(t("Abbrechen", "Cancel"), false, null));
@@ -401,7 +744,6 @@ public class MainActivity extends Page {
         permits = ask(q.button(t("Schließen", "Close"), false, new Runnable() { public void run() { permits = null; }}));
     }
     private String permit(int i) { return (Permits.has(this, i) ? "✓   " : "○   ") + Permits.name(i); }
-    /** Zurück aus den Einstellungen: Haken setzen oder fertig. */
     private void marks() {
         for (int i = 0; i < Permits.COUNT; i++) permits.rename(i, permit(i));
         if (!Permits.all(this)) return;
@@ -415,10 +757,10 @@ public class MainActivity extends Page {
     private void onInbox() {
         ask(new Sheet(this, t("Zugriff auf Mitteilungen", "Access to notifications"),
                 t("Android gibt Titel und Tasten anderer Musik-Apps nur mit dieser Erlaubnis heraus. Die App kann damit alle Mitteilungen auf dem Handy lesen.\n\n"
-                        + "Sie zeigt davon nur, was du hier einschaltest, speichert nichts und kann nichts verschicken, denn sie hat keinen Internetzugriff.\n\n"
+                        + "Sie zeigt davon nur, was du hier einschaltest und speichert nichts.\n\n"
                         + "Hinten kann jeder mitlesen. Von Nachrichten erscheinen deshalb nur App und Absender, außer du schaltest den Text ein.",
                         "Android only shares titles and controls of other music apps with this permission. It lets the app read all notifications on this phone.\n\n"
-                        + "The app only shows what you turn on here, stores nothing and can't send anything, because it has no internet access.\n\n"
+                        + "The app only shows what you turn on here and stores nothing.\n\n"
                         + "Anyone can read along on the back. Messages therefore only show app and sender, unless you turn their text on."))
                 .button(t("Erlauben", "Allow"), true, new Runnable() { public void run() { openInbox(); }}).button(t("Abbrechen", "Cancel"), false, null));
     }
@@ -458,7 +800,8 @@ public class MainActivity extends Page {
         if (q == FOLDER && d.getData() != null) {
             try { Folder.choose(this, d.getData()); }
             catch (Exception e) { App.log("Ordner: " + e); say(t("Das ging nicht", "That didn't work"), t("Dieser Ordner lässt sich nicht freigeben. Bitte nimm einen anderen.", "This folder can't be shared. Please pick another one.")); return; }
-            fillGallery();
+            if (filterMode == 2) setFilterMode(0);
+            else { shown = ""; fillGallery(); }
             readFolder(false);
             return;
         }
@@ -488,7 +831,8 @@ public class MainActivity extends Page {
                 if (bad.length() > 0) say(t("Das ging nicht", "That didn't work"), bad.toString());
                 if (s == null) { refresh(); return; }
                 Scene.select(MainActivity.this, s);
-                if (onScene != null) onScene.run(); // die Seite, die jetzt offen ist: Nach dem Drehen ist es eine neue
+                if (filterMode == 2) setFilterMode(0);
+                else if (onScene != null) onScene.run();
                 changed("scene");
             }});
         }}.start();
