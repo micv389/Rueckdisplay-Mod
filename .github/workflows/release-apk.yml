@@ -60,7 +60,9 @@ jobs:
             VER="${GITHUB_REF#refs/tags/v}"
           else
             VER="$(grep -oE 'android:versionName="[^"]+"' AndroidManifest.xml | head -n1 | sed -E 's/android:versionName="([^"]+)"/\1/')"
-            if [ -z "$VER" ]; then VER="1.28-Mod"; fi
+            if [ -z "$VER" ]; then VER="1.29"; fi
+          VER="${VER%-Mod}"
+          VER="${VER%-mod}"
           fi
           echo "Resolved version: v${VER}"
           echo "name=$VER" >> "$GITHUB_OUTPUT"
