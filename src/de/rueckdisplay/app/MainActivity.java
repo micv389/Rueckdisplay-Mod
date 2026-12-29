@@ -34,7 +34,7 @@ import java.util.Map;
  */
 public class MainActivity extends Page {
     private static final int PICK = 7, FOLDER = 8;
-    static final String VERSION = "1.26-Mod";
+    static final String VERSION = "1.28-Mod";
     private static final List<String> LOOKS = Arrays.asList("fill", "cut", "player", "rot", "file", "web");
     private static final int[] WEB_SCALES = {0, 50, 60, 70, 85, 100};
     private static final int[] WEB_RELOADS = {0, 15, 30, 60, 300};
@@ -47,7 +47,8 @@ public class MainActivity extends Page {
     private FrameLayout gearBtn;
     private Choice filterChoice;
     private int filterMode = 0; // 0 = Alle, 1 = Web & Eigene, 2 = Animationen
-    private LinearLayout setup, quickBar, gallery;
+    private LinearLayout setup, updateBanner, quickBar, gallery;
+    private UpdateCheck.State updateState;
     private TextView name, state, start, stop, busy, quickFolderBtn;
     private FrameLayout clock;
     private final Map<String, Card> cards = new LinkedHashMap<String, Card>();
@@ -87,7 +88,7 @@ public class MainActivity extends Page {
         head(t("Uhr und Datum", "Clock and date"));
         clock = add(new FrameLayout(this), 14);
 
-        TextView foot = add(Ui.label(this, "Rückdisplay-Mod " + VERSION + "\nFork von Dustnator/rueckdisplay (MIT)", 13, Ui.GRAY, Fonts.plain(this)), 32);
+        TextView foot = add(Ui.label(this, "Rückdisplay-Mod · micv389 · v" + VERSION + "\nFork von Dustnator/rueckdisplay (MIT)", 13, Ui.GRAY, Fonts.plain(this)), 32);
         foot.setGravity(Gravity.CENTER);
         foot.setPadding(0, 0, 0, dp(30));
 
@@ -95,6 +96,9 @@ public class MainActivity extends Page {
         all.addView(root);
         all.setOnScrollChangeListener(new View.OnScrollChangeListener() { public void onScrollChange(View v, int x, int y, int ox, int oy) { animate(); }});
         fill(all);
+        UpdateCheck.ensureChannel(this);
+        updateState = UpdateCheck.state(this);
+        refreshUpdateBanner();
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
         if (b == null) {
             Display r = App.rear(this);
@@ -192,6 +196,78 @@ public class MainActivity extends Page {
         why.setPadding(0, dp(6), 0, dp(16));
         setup.addView(why);
         setup.addView(Ui.pill(this, t("Dauerhaft einrichten", "Set up permanently"), true, new Runnable() { public void run() { onSetup(); }}), new LinearLayout.LayoutParams(-1, -2));
+
+        updateBanner = new LinearLayout(this);
+        updateBanner.setOrientation(LinearLayout.VERTICAL);
+        updateBanner.setBackground(Ui.plate(0xFF13263F, dp(20)));
+        updateBanner.setPadding(dp(18), dp(14), dp(18), dp(14));
+        updateBanner.setVisibility(View.GONE);
+        add(updateBanner, 14);
+    }
+
+    private void refreshUpdateBanner() {
+        if (updateBanner == null) return;
+        final UpdateCheck.State st = updateState != null ? updateState : UpdateCheck.state(this);
+        if (!st.hasNewer() || st.isDismissed() || st.release == null) {
+            updateBanner.setVisibility(View.GONE);
+            return;
+        }
+        final UpdateCheck.Release rel = st.release;
+        updateBanner.removeAllViews();
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title = Ui.label(this,
+                t("Neue Version verfügbar: ", "New version available: ") + UpdateCheck.displayTag(rel.tag),
+                16, Ui.TEXT, Fonts.bold(this));
+        top.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView closeX = Ui.label(this, "×", 20, Ui.GRAY, Fonts.bold(this));
+        closeX.setPadding(dp(10), dp(2), dp(4), dp(2));
+        closeX.setOnClickListener(new View.OnClickListener() { public void onClick(View v) {
+            UpdateCheck.dismiss(MainActivity.this, rel.tag);
+            updateState = UpdateCheck.state(MainActivity.this);
+            refreshUpdateBanner();
+        }});
+        top.addView(closeX, new LinearLayout.LayoutParams(-2, -2));
+        updateBanner.addView(top, new LinearLayout.LayoutParams(-1, -2));
+
+        TextView sub = Ui.label(this,
+                t("Installiert: v" + VERSION + " · Einmal wegdrückbar.", "Installed: v" + VERSION + " · Dismissible."),
+                13, Ui.GRAY, Fonts.plain(this));
+        sub.setPadding(0, dp(4), 0, dp(12));
+        updateBanner.addView(sub, new LinearLayout.LayoutParams(-1, -2));
+
+        LinearLayout btns = new LinearLayout(this);
+        btns.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams p1 = new LinearLayout.LayoutParams(0, -2, 1);
+        p1.rightMargin = dp(8);
+        btns.addView(Ui.pill(this, t("Release öffnen", "View release"), true, new Runnable() { public void run() {
+            openReleaseUrl(rel.url);
+        }}), p1);
+        btns.addView(Ui.pill(this, t("Ausblenden", "Dismiss"), false, new Runnable() { public void run() {
+            UpdateCheck.dismiss(MainActivity.this, rel.tag);
+            updateState = UpdateCheck.state(MainActivity.this);
+            refreshUpdateBanner();
+        }}), new LinearLayout.LayoutParams(0, -2, 1));
+        updateBanner.addView(btns, new LinearLayout.LayoutParams(-1, -2));
+        updateBanner.setVisibility(View.VISIBLE);
+    }
+
+    private void openReleaseUrl(String url) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+        } catch (ActivityNotFoundException e) {
+            Toast.makeText(this, t("Kein Browser verfügbar", "No browser available"), Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void checkUpdates(boolean force, final Runnable after) {
+        UpdateCheck.check(this, force, new UpdateCheck.Callback() { public void onResult(UpdateCheck.State st) {
+            if (isFinishing() || isDestroyed()) return;
+            updateState = st;
+            refreshUpdateBanner();
+            if (after != null) after.run();
+        }});
     }
 
     @Override void inset(int top) {
@@ -218,7 +294,12 @@ public class MainActivity extends Page {
     // =========================================================================
     private void openSettingsMenu() {
         List<Scene> hid = Scene.hiddenBuiltins(this);
-        Sheet q = new Sheet(this, t("Einstellungen", "Settings"), "Rückdisplay-Mod " + VERSION + " · Fork");
+        UpdateCheck.State st = updateState != null ? updateState : UpdateCheck.state(this);
+        Sheet q = new Sheet(this, t("Einstellungen", "Settings"), "Rückdisplay-Mod · micv389 · v" + VERSION);
+        String updLabel = st.hasNewer() && st.release != null
+                ? t("Update verfügbar: ", "Update available: ") + UpdateCheck.displayTag(st.release.tag) + "  ›"
+                : t("Nach Updates suchen", "Check for updates") + "  ›";
+        q.row(updLabel, st.hasNewer() ? Ui.GREEN : Ui.TEXT, false, new Runnable() { public void run() { openUpdateSheet(false); }});
         q.row(t("Anzeige & Verhalten", "Display & behavior") + "  ›", Ui.TEXT, false, new Runnable() { public void run() { openDisplaySettings(); }});
         if (Inbox.built(this)) {
             q.row(t("Musik & Hinweise", "Music & notices") + "  ›", Ui.TEXT, false, new Runnable() { public void run() { openMusicSettings(); }});
@@ -237,6 +318,48 @@ public class MainActivity extends Page {
         l.setOrientation(LinearLayout.VERTICAL);
         l.setBackground(Ui.plate(0xFF222226, dp(16)));
         return l;
+    }
+
+    private void openUpdateSheet(boolean autoCheck) {
+        UpdateCheck.State st = updateState != null ? updateState : UpdateCheck.state(this);
+        String summary;
+        if (UpdateCheck.isChecking()) {
+            summary = t("Suche nach Updates auf GitHub…", "Checking GitHub Releases…");
+        } else if (st.error != null) {
+            summary = t("Prüfung fehlgeschlagen: ", "Check failed: ") + st.error;
+        } else if (st.hasNewer() && st.release != null) {
+            String notes = UpdateCheck.plain(st.release.notes);
+            if (notes.length() > 260) notes = notes.substring(0, 260) + "…";
+            summary = t("Neue Version ", "New version ") + UpdateCheck.displayTag(st.release.tag)
+                    + t(" verfügbar (installiert: v" + VERSION + ").", " available (installed: v" + VERSION + ").")
+                    + (notes.isEmpty() ? "" : "\n\n" + notes);
+        } else if (st.release != null || st.checked) {
+            String latest = st.release != null ? UpdateCheck.displayTag(st.release.tag) : ("v" + VERSION);
+            summary = t("Du bist auf dem neuesten Stand (" + latest + ").", "You're up to date (" + latest + ").");
+        } else {
+            summary = t("Installiert: v" + VERSION + " · Prüfe GitHub Releases auf neue Versionen.",
+                    "Installed: v" + VERSION + " · Check GitHub Releases for updates.");
+        }
+        Sheet q = new Sheet(this, t("Updates", "Updates"), summary);
+        if (st.hasNewer() && st.release != null) {
+            final UpdateCheck.Release rel = st.release;
+            q.button(t("Release öffnen", "View release"), true, new Runnable() { public void run() { openReleaseUrl(rel.url); }});
+            if (!st.isDismissed()) {
+                q.row(t("Hinweis für diese Version ausblenden", "Dismiss banner for this version"), Ui.GRAY, false, new Runnable() { public void run() {
+                    UpdateCheck.dismiss(MainActivity.this, rel.tag);
+                    updateState = UpdateCheck.state(MainActivity.this);
+                    refreshUpdateBanner();
+                }});
+            }
+        }
+        q.row(t("Jetzt nach Updates suchen", "Check for updates now"), Ui.TEXT, false, new Runnable() { public void run() {
+            Toast.makeText(MainActivity.this, t("Suche nach Updates…", "Checking for updates…"), Toast.LENGTH_SHORT).show();
+            checkUpdates(true, new Runnable() { public void run() { openUpdateSheet(false); }});
+        }});
+        ask(q.button(t("Schließen", "Close"), false, null));
+        if (autoCheck) {
+            checkUpdates(true, new Runnable() { public void run() { openUpdateSheet(false); }});
+        }
     }
 
     private void openDisplaySettings() {
@@ -507,6 +630,7 @@ public class MainActivity extends Page {
         if (asked && Inbox.allowed(this)) { asked = false; changed("inbox"); }
         if (permits != null) marks();
         readFolder(true);
+        checkUpdates(false, null);
     }
     @Override protected void onPause() {
         super.onPause();
