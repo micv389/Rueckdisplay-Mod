@@ -9,8 +9,10 @@ import android.graphics.RectF;
 import android.graphics.Shader;
 import android.text.TextPaint;
 import android.text.TextUtils;
+import android.view.Gravity;
 import android.view.View;
 import android.widget.FrameLayout;
+import android.widget.TextView;
 
 /** Kachel mit Bild oder Schriftprobe und ihrem Namen, vorn in der App und hinten in der Auswahl. Maße in Pixeln. */
 final class Card extends FrameLayout {
@@ -23,6 +25,7 @@ final class Card extends FrameLayout {
     private final boolean shade; // Verlauf unter dem Namen, damit er auf jedem Bild lesbar ist
     private String note = "";
     private boolean on;
+    private View closeBtn;
 
     Card(Context c, View inside, String title, int radius, float text, boolean shade) {
         super(c);
@@ -38,6 +41,24 @@ final class Card extends FrameLayout {
     /** Zweite, kleine Zeile unter dem Namen. */
     void note(String s) { note = s; say(); invalidate(); }
     private void say() { Ui.say(this, note.isEmpty() ? title : title + ", " + note, on); }
+
+    /** Kleines X oben rechts zum schnellen Entfernen oder Ausblenden (nur in der Hauptgalerie). */
+    void onRemove(final Runnable r) {
+        if (closeBtn != null) removeView(closeBtn);
+        if (r == null) { closeBtn = null; return; }
+        Context c = getContext();
+        int sz = Ui.dp(c, 28);
+        TextView x = Ui.label(c, "×", 16, Ui.TEXT, Fonts.bold(c));
+        x.setGravity(Gravity.CENTER);
+        x.setBackground(Ui.plate(0xB8000000, sz / 2));
+        x.setContentDescription(Lang.of("Entfernen", "Remove") + ", " + title);
+        x.setOnClickListener(new OnClickListener() { public void onClick(View v) { r.run(); }});
+        Ui.press(x);
+        LayoutParams lp = new LayoutParams(sz, sz, Gravity.TOP | Gravity.RIGHT);
+        int m = Ui.dp(c, 7);
+        lp.setMargins(0, m, m, 0);
+        addView(closeBtn = x, lp);
+    }
 
     void select(boolean on) {
         this.on = on;
@@ -58,7 +79,7 @@ final class Card extends FrameLayout {
         if (!note.isEmpty()) {
             ink.setColor(Ui.GRAY);
             ink.setTextSize(text * .88f);
-            write(c, note, pad, h - pad, w - 2 * pad);
+            write(c, note, pad, h - pad, w - (on ? 3.6f : 2) * pad);
             ink.setTextSize(text);
         }
         if (!on) return;
