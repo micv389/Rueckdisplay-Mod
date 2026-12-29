@@ -1,0 +1,30 @@
+# Verlauf / Changelog
+
+## v1.25-Mod (29.12.2026)
+- **Benennung & Herkunft in der App:** Im Footer und Einstellungs-Menue steht jetzt *Rueckdisplay-Mod 1.25-Mod* inklusive Verweis auf den Fork-Ursprung (`Dustnator/rueckdisplay`, MIT-Lizenz), ohne „Pro“.
+
+## v1.24 (29.12.2026)
+- **Xiaomi-Uhr aktiv blocken (neu, Standard: ein):** Erkennt ueber `onPause()`/`onResume()` (Multi-Resume) sofort jedes Ueberschreiben durch HyperOS und holt das eigene Rueckdisplay innerhalb von ~220 ms zurueck.
+- **Wischen zu Xiaomi sperren (neu, Standard: ein):** Verhindert versehentliches Zurueckspringen zur Xiaomi-Standarduhr beim Tippen und Scrollen von Webseiten; ueber die laufende Benachrichtigung weiterhin erreichbar.
+- Beide Schutz-Schalter direkt unter *Zahnrad -> Anzeige & Verhalten* umschaltbar.
+- Moderne `setShowWhenLocked()` / `setTurnScreenOn()`-Aufrufe ergaenzt.
+
+## v1.23 (29.12.2026)
+- **Echter Auto-Zoom (`Auto (Einpassen)`)** per CSS-`zoom` fuer responsive Webseiten (~415 px Zielbreite) auf dem kleinen Rueckdisplay.
+- **Darstellungs-Modus pro Web-Eintrag:** `Sanft` (Scrollbalken aus, Raender gestrafft), `Fokus` (Kopf-/Fusszeilen ausgeblendet) und `Aus` (Original).
+- **Web-Vorschaukachel gefixt:** Ueberlappender URL-Text im Vorschaubild entfernt, Globus sauber zentriert.
+
+## v1.22 (29.12.2026)
+- **Filter-Highlight gefixt:** Aktive Registerkarte (*Alle* / *Web & Eigene* / *Animationen*) wird sofort markiert und gespeichert.
+- **Zahnrad-Menue bereinigt:** Doppelte Eintraege entfernt; kompakte 3er-Schnellleiste (`+ Web / Server` · `+ Datei` · `+ Ordner`) oberhalb der symmetrischen 2-Spalten-Galerie.
+- Sichtbare Trennlinien in Einstellungs-Sheets (`#222226`) und sauberere WebView-Skalierung in der Vorschau.
+
+## v1.21 (29.12.2026)
+- Neutraler Web-/Server-Editor ohne fest codierte Server-IPs (mit Praefix-Chips `http://192.168.`, `http://`, `https://`).
+- Ueberfluessige Vorlagen-Dateien entfernt.
+
+## v1.20 (29.12.2026)
+- **Eingebauter Web-/Server-Manager:** Beliebig viele lokale Server-IPs oder Webadressen direkt in der App anlegen, bearbeiten und loeschen (inkl. Zoom, Auto-Reload, Kamera-Safe-Area und Uhr-Position).
+- **Szenen direkt aufraeumen:** Standard- und eigene Szenen per `x`-Button ausblenden bzw. entfernen; ausgeblendete Standard-Szenen lassen sich im Zahnrad-Menue wiederherstellen.
+- **Neues Zahnrad-Menue oben rechts:** Anzeige & Verhalten, Musik & Hinweise, Ausgeblendete Szenen, Sprache, Gesten hinten und Protokoll & Diagnose.
+- Offline-Szene `szenen/Countdown.html` beigelegt.
