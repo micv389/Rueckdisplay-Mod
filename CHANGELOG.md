@@ -1,5 +1,8 @@
 # Verlauf / Changelog
 
+## v1.30 (29.12.2026)
+- **Feste APK-Signierung per GitHub Secrets:** `.github/workflows/release-apk.yml` und `build.sh` unterstützen nun dieselben 4 einheitlichen Secrets wie Backdisplay (`KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`) inkl. Keystore-Prüfung vor dem Build — damit lassen sich künftige Updates direkt drüberinstallieren, ohne die App vorher zu deinstallieren.
+
 ## v1.29 (29.12.2026)
 - **Einheitliche Versionsnummer ohne doppeltes `-Mod`:** Versionsname in App, Manifest, Footer, Update-Check, README und Workflow auf klares `v1.29` bereinigt (Name bleibt `Rückdisplay-Mod`, Asset heißt konsistent `Rueckdisplay-Mod_v1.29.apk`).
 
