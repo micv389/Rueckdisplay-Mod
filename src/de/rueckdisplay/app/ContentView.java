@@ -16,6 +16,7 @@ import android.webkit.ConsoleMessage;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
+import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
@@ -47,6 +48,11 @@ final class ContentView extends ViewGroup implements TextureView.SurfaceTextureL
     private TextView note;
     private int frames, crashes;
     private long crashedAt = -100000;
+    private final Runnable autoReload = new Runnable() { public void run() {
+        if (!playing || web == null || !scene.webUrl() || scene.reloadSec <= 0) return;
+        web.reload();
+        App.MAIN.postDelayed(this, scene.reloadSec * 1000L);
+    }};
     private final Runnable again = new Runnable() { public void run() {
         if (web != null) return;
         openPage();
@@ -119,6 +125,13 @@ final class ContentView extends ViewGroup implements TextureView.SurfaceTextureL
         web.getSettings().setDomStorageEnabled(true);
         web.getSettings().setMediaPlaybackRequiresUserGesture(false);
         web.getSettings().setUseWideViewPort(true);
+        if (scene.webUrl()) web.getSettings().setLoadWithOverviewMode(true);
+        web.getSettings().setDatabaseEnabled(true);
+        web.getSettings().setAllowFileAccessFromFileURLs(true);
+        web.getSettings().setAllowUniversalAccessFromFileURLs(true);
+        web.getSettings().setBlockNetworkLoads(false);
+        web.getSettings().setBlockNetworkImage(false);
+        web.getSettings().setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
         web.setVerticalScrollBarEnabled(false);
         web.setHorizontalScrollBarEnabled(false);
         // Wichtig: ohne MATCH_PARENT rechnet WebView mit Seitenhöhe 0 und bleibt schwarz.
@@ -137,16 +150,19 @@ final class ContentView extends ViewGroup implements TextureView.SurfaceTextureL
             @Override public Bitmap getDefaultVideoPoster() { return Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888); }
         });
         web.setWebViewClient(new WebViewClient() {
+            @Override public boolean shouldOverrideUrlLoading(WebView v, String url) { return false; }
             @Override public void onPageFinished(final WebView v, String url) {
+                if (scene.webUrl()) applyWebOptimize(v);
                 v.postDelayed(new Runnable() { public void run() {
                     if (v != web) return; // inzwischen geschlossen oder neu geladen
+                    if (scene.webUrl()) applyWebOptimize(v);
                     if (host != null) host.ready();
                     v.evaluateJavascript("innerWidth+'x'+innerHeight", new ValueCallback<String>() {
                         @Override public void onReceiveValue(String r) {
                             log("Animation geladen, Fläche " + r + ", Ansicht " + v.getWidth() + "x" + v.getHeight());
                         }
                     });
-                }}, 600);
+                }}, 550);
             }
             @Override public void onReceivedError(WebView v, int code, String d, String url) { log("Ladefehler: " + d); }
             /** Ab Android 8, daher ohne @Override. Ohne diese Antwort beendet Android die ganze App, wenn der Browser abstürzt. */
@@ -155,9 +171,56 @@ final class ContentView extends ViewGroup implements TextureView.SurfaceTextureL
                 return true;
             }
         });
-        if (kind.equals("image") || kind.equals("video"))
+        if (scene.webUrl()) {
+            web.loadUrl(scene.url);
+            if (playing && scene.reloadSec > 0 && mode != STILL) App.MAIN.postDelayed(autoReload, scene.reloadSec * 1000L);
+        } else if (kind.equals("image") || kind.equals("video"))
             web.loadDataWithBaseURL("file://" + Pages.encode(f.getParent()) + "/", kind.equals("image") ? Pages.image(f.getName(), fill) : Pages.video(f.getName(), fill), "text/html", "utf-8", null);
         else web.loadUrl(kind.equals("builtin") ? "file:///android_asset/" + scene.file : "file://" + Pages.encode(f.getPath()));
+    }
+
+    /**
+     * Optimiert Webseiten automatisch für das kleine Rückdisplay:
+     * - Auto-Zoom berechnet CSS-Zoom so, dass responsive Seiten (~410px Zielbreite) komplett nebeneinander passen.
+     * - "soft" blendet Scrollbalken aus und strafft äußere Ränder.
+     * - "focus" blendet zusätzlich Kopf-/Fußzeilen (header, footer, nav, .app-header) aus, damit der Kerninhalt das Display füllt.
+     */
+    private void applyWebOptimize(WebView v) {
+        if (v == null || !scene.webUrl()) return;
+        final String opt = scene.optMode;
+        final int reqScale = scene.scale; // 0 = Auto
+        final boolean isPreview = (mode != FULL);
+        String js = "(function(){"
+                + "try{"
+                + "var opt='" + opt + "';"
+                + "var req=" + reqScale + ";"
+                + "var prev=" + (isPreview ? "true" : "false") + ";"
+                + "var html=document.documentElement;"
+                + "var rawW=window.innerWidth||html.clientWidth||360;"
+                + "var targetW=415;"
+                + "var z=1;"
+                + "if(req<=0){"
+                + "  if(rawW>0 && rawW<targetW){ z=Math.max(0.32, Math.min(1.0, rawW/targetW)); }"
+                + "}else{"
+                + "  z=req/100.0;"
+                + "  if(prev && rawW>0 && rawW<260){ z=Math.max(0.30, z*Math.min(1.0, rawW/250.0)); }"
+                + "}"
+                + "if(opt!=='off' || req>0){ html.style.zoom=String(Math.round(z*1000)/1000); }"
+                + "var st=document.getElementById('__rd_opt_css');"
+                + "if(!st){ st=document.createElement('style'); st.id='__rd_opt_css'; (document.head||html).appendChild(st); }"
+                + "var css='';"
+                + "if(opt!=='off'){"
+                + "  css+='html,body{max-width:100%!important;overflow-x:hidden!important;scrollbar-width:none!important;}';"
+                + "  css+='::-webkit-scrollbar{display:none!important;width:0!important;height:0!important;}';"
+                + "  css+='body{padding-left:6px!important;padding-right:6px!important;padding-top:6px!important;padding-bottom:6px!important;}';"
+                + "}"
+                + "if(opt==='focus'){"
+                + "  css+='header,.header,.app-header,.topbar,.navbar,nav,footer,.footer,.app-footer{display:none!important;}';"
+                + "}"
+                + "st.textContent=css;"
+                + "}catch(e){}"
+                + "})();";
+        v.evaluateJavascript(js, null);
     }
 
     /** Der Browser rechnet in einem eigenen Prozess, und der ist gerade zu Ende gegangen: neu laden, aber nicht endlos. */
@@ -218,8 +281,14 @@ final class ContentView extends ViewGroup implements TextureView.SurfaceTextureL
         int w = MeasureSpec.getSize(ws), h = MeasureSpec.getSize(hs);
         setMeasuredDimension(w, h);
         boolean swap = rot % 180 != 0;
-        stage.measure(MeasureSpec.makeMeasureSpec(swap ? h : w, MeasureSpec.EXACTLY),
-                MeasureSpec.makeMeasureSpec(swap ? w : h, MeasureSpec.EXACTLY));
+        int sw = swap ? h : w, sh = swap ? w : h;
+        if (web != null && scene.webUrl()) {
+            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) web.getLayoutParams();
+            int wantLeft = scene.safeArea ? Math.round(sw * Place.CAMERA) : 0;
+            if (lp.leftMargin != wantLeft) { lp.leftMargin = wantLeft; web.setLayoutParams(lp); }
+        }
+        stage.measure(MeasureSpec.makeMeasureSpec(sw, MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(sh, MeasureSpec.EXACTLY));
     }
 
     @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
@@ -285,10 +354,17 @@ final class ContentView extends ViewGroup implements TextureView.SurfaceTextureL
         if (cards != null) cards.run(on);
         if (backdrop != null) backdrop.run(on);
         if (on && crashes > 0 && web == null && tex == null && note == null) { App.MAIN.removeCallbacks(again); again.run(); }
+        App.MAIN.removeCallbacks(autoReload);
         if (web != null) {
             boolean film = scene.kind.equals("video");
-            if (on) { web.onResume(); if (film) web.evaluateJavascript("window.run&&run(1)", null); }
-            else { if (film) web.evaluateJavascript("window.run&&run(0)", null); web.onPause(); }
+            if (on) {
+                web.onResume();
+                if (film) web.evaluateJavascript("window.run&&run(1)", null);
+                if (scene.webUrl() && scene.reloadSec > 0 && mode != STILL) App.MAIN.postDelayed(autoReload, scene.reloadSec * 1000L);
+            } else {
+                if (film) web.evaluateJavascript("window.run&&run(0)", null);
+                web.onPause();
+            }
         }
         if (player != null && prepared) { if (on) player.start(); else player.pause(); }
     }
@@ -314,6 +390,7 @@ final class ContentView extends ViewGroup implements TextureView.SurfaceTextureL
     void close() {
         removeCallbacks(noPicture);
         App.MAIN.removeCallbacks(again);
+        App.MAIN.removeCallbacks(autoReload);
         if (backdrop != null) backdrop.run(false);
         releasePlayer();
         if (web != null) { stage.removeView(web); web.destroy(); web = null; }
