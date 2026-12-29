@@ -7,6 +7,7 @@ import android.graphics.drawable.ColorDrawable;
 import android.view.Gravity;
 import android.view.View;
 import android.view.Window;
+import android.view.WindowManager;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -25,7 +26,7 @@ final class Sheet {
         d = new Dialog(a, android.R.style.Theme_Material_Dialog_NoActionBar);
         box = new LinearLayout(a);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(Ui.dp(a, 24), Ui.dp(a, 28), Ui.dp(a, 24), Ui.dp(a, 24));
+        box.setPadding(Ui.dp(a, 24), Ui.dp(a, 26), Ui.dp(a, 24), Ui.dp(a, 24));
         box.addView(Ui.label(a, title, 23, Ui.TEXT, Fonts.title(a)));
         if (text != null) add(Ui.label(a, text, 15, Ui.GRAY, Fonts.plain(a)), 10);
     }
@@ -42,27 +43,28 @@ final class Sheet {
         TextView t = Ui.label(a, name, 16, color, Fonts.plain(a));
         rows.add(t);
         t.setGravity(Gravity.CENTER_VERTICAL);
-        t.setMinHeight(Ui.dp(a, 54));
-        t.setPadding(Ui.dp(a, 18), Ui.dp(a, 10), Ui.dp(a, 18), Ui.dp(a, 10));
+        t.setMinHeight(Ui.dp(a, 52));
+        t.setPadding(Ui.dp(a, 16), Ui.dp(a, 10), Ui.dp(a, 16), Ui.dp(a, 10));
         t.setBackground(Ui.plate(Ui.LINE, Ui.dp(a, 16)));
         t.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { if (!stay) close(); r.run(); }});
         Ui.press(t);
-        return add(t, rows.size() > 1 ? 8 : 18);
+        return add(t, rows.size() > 1 ? 8 : 16);
     }
 
     /** Die letzte Zeile in dieser Schrift. */
     void face(Typeface f) { rows.get(rows.size() - 1).setTypeface(f); }
     void rename(int row, String name) { rows.get(row).setText(name); }
+    int rowCount() { return rows.size(); }
 
     Sheet button(String name, boolean bright, final Runnable r) {
-        return add(Ui.pill(a, name, bright, new Runnable() { public void run() { close(); if (r != null) r.run(); }}), bright || rows.size() > 0 ? 22 : 10);
+        return add(Ui.pill(a, name, bright, new Runnable() { public void run() { close(); if (r != null) r.run(); }}), bright || rows.size() > 0 ? 20 : 10);
     }
 
     /** Kommt eine Antwort aus dem Hintergrund, kann die Seite schon zu sein (geschlossen, gedreht). Dann gibt es nichts mehr zu fragen. */
     Sheet open() {
         if (a.isFinishing() || a.isDestroyed()) return this;
         ScrollView s = new ScrollView(a);
-        s.setBackground(Ui.plate(Ui.TILE, Ui.dp(a, 30)));
+        s.setBackground(Ui.plate(Ui.TILE, Ui.dp(a, 28)));
         s.addView(box);
         LinearLayout air = new LinearLayout(a);
         int edge = Ui.dp(a, 10);
@@ -74,6 +76,8 @@ final class Sheet {
         w.setBackgroundDrawable(new ColorDrawable(0));
         w.setDimAmount(.6f);
         w.setWindowAnimations(android.R.style.Animation_InputMethod);
+        w.clearFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM);
+        w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         d.show();
         w.setLayout(-1, -2); // nach show: Vorher überschreibt das Theme die Breite
         return this;
