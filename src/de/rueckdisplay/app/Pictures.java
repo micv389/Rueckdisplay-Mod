@@ -79,5 +79,47 @@ final class Pictures {
         return p;
     }
 
+    /** Erzeugt ein schickes dunkles Vorschaubild fuer Web-/Server-Szenen (mit Host/IP & Globus-Symbol). */
+    static Bitmap webBitmap(String title, String url) {
+        Bitmap p = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(p);
+        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        int hHash = Math.abs((title + "|" + url).hashCode());
+        int[][] pals = {
+            {0xFF0A162E, 0xFF153B6B, 0xFF38BDF8},
+            {0xFF0A1D24, 0xFF0F4C5C, 0xFF2DD4BF},
+            {0xFF16132E, 0xFF312E81, 0xFFA78BFA},
+            {0xFF0B1F1C, 0xFF065F46, 0xFF34D399},
+        };
+        int[] pal = pals[hHash % pals.length];
+        paint.setShader(new LinearGradient(0, 0, W, H, pal[0], pal[1], Shader.TileMode.CLAMP));
+        c.drawRect(0, 0, W, H, paint);
+        paint.setShader(null);
+
+        // Dezenter Kamera-Bereich links angedeutet
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(0x55000000);
+        c.drawRect(0, 0, W * .29f, H, paint);
+
+        // Dezenter Globus mittig im oberen Sichtbereich (kollidiert weder mit × noch mit Kartentitel)
+        float cx = W * .60f, cy = H * .38f, rad = 42f;
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(4.5f);
+        paint.setColor((pal[2] & 0x00FFFFFF) | 0xCC000000);
+        c.drawCircle(cx, cy, rad, paint);
+        c.drawOval(new android.graphics.RectF(cx - rad * .48f, cy - rad, cx + rad * .48f, cy + rad), paint);
+        c.drawLine(cx - rad, cy, cx + rad, cy, paint);
+        c.drawLine(cx - rad * .86f, cy - rad * .46f, cx + rad * .86f, cy - rad * .46f, paint);
+        c.drawLine(cx - rad * .86f, cy + rad * .46f, cx + rad * .86f, cy + rad * .46f, paint);
+        return p;
+    }
+
+    static void makeWeb(String title, String url, File out) {
+        try {
+            FileOutputStream o = new FileOutputStream(out);
+            try { webBitmap(title, url).compress(Bitmap.CompressFormat.JPEG, 88, o); } finally { o.close(); }
+        } catch (IOException e) { App.log("Web-Vorschau: " + e); }
+    }
+
     private Pictures() {}
 }
