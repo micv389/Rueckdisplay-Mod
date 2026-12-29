@@ -34,7 +34,7 @@ import java.util.Map;
  */
 public class MainActivity extends Page {
     private static final int PICK = 7, FOLDER = 8;
-    static final String VERSION = "1.29";
+    static final String VERSION = "1.30";
     private static final List<String> LOOKS = Arrays.asList("fill", "cut", "player", "rot", "file", "web");
     private static final int[] WEB_SCALES = {0, 50, 60, 70, 85, 100};
     private static final int[] WEB_RELOADS = {0, 15, 30, 60, 300};
