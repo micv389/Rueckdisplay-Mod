@@ -19,7 +19,7 @@ import android.widget.TextView;
 /** Das Fenster auf dem Rückdisplay. Wird nur von KeeperService geöffnet. */
 public class RearActivity extends Activity {
     static RearActivity current;
-    boolean started;
+    boolean started, resumed;
     private FrameLayout root;
     private ContentView view;
     private Picker picker;
@@ -58,7 +58,11 @@ public class RearActivity extends Activity {
         if (id == Display.DEFAULT_DISPLAY) { finish(); KeeperService.onOpenedOnMain(); return; } // unsichtbar würde es vorn alles blockieren
         current = this;
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED);
-        if (getIntent().getBooleanExtra("wake", false)) getWindow().addFlags(WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON);
+        try { Activity.class.getMethod("setShowWhenLocked", boolean.class).invoke(this, true); } catch (Throwable ignored) {}
+        if (getIntent().getBooleanExtra("wake", false)) {
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON);
+            try { Activity.class.getMethod("setTurnScreenOn", boolean.class).invoke(this, true); } catch (Throwable ignored) {}
+        }
         try { Activity.class.getMethod("setTranslucent", boolean.class).invoke(this, false); } catch (Throwable ignored) {}
         root = new FrameLayout(this);
         root.setBackgroundColor(Color.BLACK);
@@ -199,9 +203,20 @@ public class RearActivity extends Activity {
             KeeperService.onShownOnRear();
         }
     }
+    @Override protected void onResume() {
+        super.onResume();
+        resumed = true;
+        if (view != null) KeeperService.onShownOnRear();
+    }
+    @Override protected void onPause() {
+        super.onPause();
+        resumed = false;
+        if (view != null && App.pin(this) && !isFinishing()) KeeperService.onHidden();
+    }
     @Override protected void onStop() {
         super.onStop();
         started = false;
+        resumed = false;
         App.MAIN.removeCallbacks(longPress);
         if (view != null) { closePicker(); view.play(false); dimmer.started(false); KeeperService.onHidden(); }
     }
@@ -232,7 +247,8 @@ public class RearActivity extends Activity {
         if (a == MotionEvent.ACTION_UP && oneFinger && view != null) {
             View w = getWindow().getDecorView();
             int s = Rules.swipe(x0, y0, e.getX(), e.getY(), e.getEventTime() - t0, w.getWidth(), w.getHeight());
-            if (s == Rules.OTHER || (s == Rules.SIDE && picker == null)) {
+            boolean allowOther = (picker != null) || !App.lockXiaomi(this);
+            if ((s == Rules.OTHER && allowOther) || (s == Rules.SIDE && picker == null)) {
                 MotionEvent c = MotionEvent.obtain(e);
                 c.setAction(MotionEvent.ACTION_CANCEL);
                 super.dispatchTouchEvent(c);
@@ -250,6 +266,6 @@ public class RearActivity extends Activity {
      */
     @Override public void onBackPressed() {
         if (picker != null) { closePicker(); return; }
-        if (view != null && started && SystemClock.elapsedRealtime() - startedAt > 2000) KeeperService.swiped(Rules.SIDE);
+        if (!App.lockXiaomi(this) && view != null && started && SystemClock.elapsedRealtime() - startedAt > 2000) KeeperService.swiped(Rules.SIDE);
     }
 }
