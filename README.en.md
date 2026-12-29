@@ -1,86 +1,35 @@
-# Rückdisplay
+# Rueckdisplay-Mod
 
-*[Deutsche Fassung](README.md)*
+[Deutsche Version](README.md)
 
-Your own animations, videos, images and HTML scenes on the rear display of the Xiaomi 18 Pro Max. **No root, no internet access, no USB debugging.** "Rückdisplay" is German for rear display.
+Fork of [Dustnator/rueckdisplay](https://github.com/Dustnator/rueckdisplay) (MIT License) – customized build for the rear display of the **Xiaomi 18 Pro and Xiaomi 18 Pro Max** with a built-in web/server manager, cleaner UI, and HyperOS overlay protection.
 
-![Three phones seen from behind, each running a different scene](bilder/kopf_en.jpg)
+> **Permissions & network note:** Unlike the upstream project, this fork uses the `INTERNET` permission (`usesCleartextTraffic="true"`) so local server IPs (e.g. `http://192.168.x.x:port`) and web URLs can be shown directly on the rear display.
+> **Beta, use at your own risk.** Unofficial hobby project, not affiliated with Xiaomi.
 
-> **Beta, use at your own risk.** Unofficial hobby project, not affiliated with Xiaomi. Code, animations and pictures were made with AI (Claude). Only tested on one Xiaomi 18 Pro Max (EU version); other devices are untested.
+## Changes compared to upstream (v1.25-Mod)
+- **Built-in web/server manager:** Add, edit, and remove multiple local server IPs or web addresses (including auto-zoom / CSS `zoom`, auto-reload, camera safe area, and clock position).
+- **Web page rendering modes:** *Soft* (hide scrollbars, tighten margins), *Focus* (hide headers/footers), and *Off* (original).
+- **Scene management & filters:** Filters (*All* / *Web & Custom* / *Animations*), quick bar (`+ Web / Server`, `+ File`, `+ Folder`), and `×` hide/remove actions (hidden stock scenes can be restored from the menu).
+- **Gear menu:** Settings, music & notices (when built with `musik`), hidden scenes, language (DE/EN), gestures, and logs grouped together.
+- **HyperOS protection:** Active recovery when overridden by the Xiaomi clock (`onPause`/`onResume` + `Brain`), optional lock for swipe-to-Xiaomi while scrolling, plus `setShowWhenLocked` / `setTurnScreenOn`.
+- **Extra scene:** Offline `szenen/Countdown.html` scene.
 
-## Features
-- **12 animated scenes** that react when you tap them
-- **Your own content:** videos, images, GIFs and HTML scenes, one by one or a whole folder
-- **A clock to your taste:** 12 styles, your own fonts, any color, plus size, date and position
-- **Different for every scene:** one look for all of them or a separate one for each
-- Choose right on the back with a long press
-- Starts by itself after the phone restarts
-- English and German, switch at the top right of the app
-- Only when you [build it yourself](#music-card-and-notices): a music card with cover and controls, plus calls, timers and messages
+## Installation & setup
+1. Download, install, and open a signed APK from [Releases](https://github.com/micv389/Rueckdisplay-Mod/releases).
+2. Tap **Dauerhaft einrichten** and grant all three HyperOS permissions (*Display over other apps*, *Open windows in background*, *Autostart*).
+3. In Android settings under **Apps -> Rueckdisplay-Mod -> Battery**, select **No restrictions** if available.
+4. Pick a scene (or add a URL via **+ Web / Server**) and tap **Auf Rueckdisplay zeigen**.
 
-![The app: start page, choice of scenes, fonts and free choice of color](bilder/app_en.jpg)
-
-## Installation
-1. Download the APK from **Releases**, install it and open it.
-2. Tap **Set up permanently** and allow all three items. Otherwise Xiaomi's clock may be back after the display turns off.
-3. Pick a scene, then tap **Show on rear display**.
-
-If the animation disappears after a while, choose **No restrictions** for the battery in the app info.
-
-Already using an older version? Just install over it, your setup stays. Since 1.12 the app no longer needs Shizuku.
-
-## Rear gestures
-| Gesture | Effect |
+## Rear display gestures
+| Gesture | Action |
 |---|---|
-| long press | choose a scene |
-| tap | the animation reacts |
-| double tap | display off or on |
-| swipe sideways | camera |
-| swipe up | Xiaomi's own screen |
+| long press | Choose main screen |
+| tap | Animation reacts |
+| double tap | Toggle display off/on |
+| swipe sideways | Camera |
+| swipe up | Locked by default (accessible via notification, toggleable) |
 
-## Clock and date
-In the app under **Clock and date**, or long press a scene and choose **Customize its clock**. The preview and the rear display follow right away while the animation keeps running.
-
-![Six scenes, each with its own font and color](bilder/uhr_en.jpg)
-
-- **For all or for one:** choose at the top whether a change applies to every scene or only to the one shown.
-- **Your own font:** tap **Your own font** and pick a TTF or OTF file. ZIP files work too, for example those from [Google Fonts](https://fonts.google.com). The app adjusts size and date by itself. Long press one of your fonts to remove it.
-- **Your own color:** the rainbow ring opens a color field. Below it are colors found in the picture and a box for the exact value, such as `#FFD492`.
-- **Match the background:** gently tints the text in the color behind the clock and makes it dark on bright pictures. For that the app looks at a tiny picture of its own window every few seconds and stores none of it.
-
-## Your own scenes
-Put a single HTML file into the folder you chose, for example [`szenen/Lavalampe.html`](szenen/Lavalampe.html). The display has 976 × 596 pixels, and the cameras cover about 300 of them on the left. Optional in the `<head>`:
-
-```html
-<title>My title</title>
-<meta name="uhr" content="oben">  <!-- clock: oben = top, unten = bottom, aus = off -->
-```
-
-## What the app may do
-- No internet permission, no access to notifications.
-- During setup you allow three things: display over other apps, open windows from the background, and autostart. The app uses them to bring its own window back on the rear display (`KeeperService.java`). You can turn all three off again in the settings.
-- It copies your files and fonts into its own storage. Your originals stay as they are.
-- The log and crash reports stay on your phone until you copy them yourself. The log is written in German. Have a look before you share it.
-
-## Known limits
-- No entry in Xiaomi's own list, that would need root.
-- While you are using the main display, Xiaomi's clock may flash briefly when you look at the back. After a phone restart the scene returns by the second unlock at the latest.
-- A HyperOS update can break the app at any time.
-
-## Build it yourself
-Debian/Ubuntu:
-
-```bash
-sudo apt install default-jdk aapt dalvik-exchange zipalign apksigner libandroid-23-java zip
-./build.sh && ./test.sh
-```
-
-Without a `key.jks` the script creates its own key. Such an APK can't be installed over the original one. The built-in scenes come from `scenes/*.js` via `python3 scenes/build.py`, the fonts from freely licensed originals via `fonts/build.py`. Code comments are in German.
-
-### Music card and notices
-`./build.sh musik` adds a card on top of the animation: cover, title and controls for Spotify and other music apps, plus calls, timers, navigation and new messages, each of which you can turn off.
-
-The releases leave it out on purpose: Android only shares titles and controls of other apps with **access to notifications**, and Google Play Protect often blocks such APKs. With that permission the app could read all notifications. It only shows what is turned on in the settings, stores nothing, and only looks while something is running on the back or in the preview (`Inbox.java`). Messages show only app and sender unless you turn their text on.
-
-## License
-[MIT](LICENSE). Fonts of the app and the clock: [SIL OFL 1.1](assets/schriften/LIZENZ.txt).
+## Licenses & notices
+- Base code: MIT License ([License](https://github.com/micv389/Rueckdisplay-Mod#)) – thanks to the original contributors of [Dustnator/rueckdisplay](https://github.com/Dustnator/rueckdisplay).
+- Fonts: SIL Open Font License 1.1 (`assets/schriften/LIZENZ.txt`, `THIRD_PARTY_NOTICES.txt`).
