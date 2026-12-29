@@ -34,3 +34,6 @@ Fork von [Dustnator/rueckdisplay](https://github.com/Dustnator/rueckdisplay) (MI
 ## Lizenzen & Hinweise
 - Code-Basis: MIT License ([LICENSE](LICENSE)) – Dank an die urspruenglichen Mitwirkenden von [Dustnator/rueckdisplay](https://github.com/Dustnator/rueckdisplay).
 - Schriften: SIL Open Font License 1.1 (`assets/schriften/LIZENZ.txt`, `THIRD_PARTY_NOTICES.txt`).
+
+
+> Aktueller Release-Stand: **v1.29** – Rueckdisplay-Mod v1.29 (29.12.2026)
