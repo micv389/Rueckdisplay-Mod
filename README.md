@@ -7,7 +7,7 @@ Fork von [Dustnator/rueckdisplay](https://github.com/Dustnator/rueckdisplay) (MI
 > **Hinweis zu Berechtigungen & Netzverkehr:** Im Gegensatz zum Originalprojekt nutzt dieser Fork die `INTERNET`-Berechtigung (`usesCleartextTraffic="true"`), damit lokale Server-IPs (z. B. `http://192.168.x.x:Port`) und Webadressen direkt auf dem Rueckdisplay angezeigt werden koennen.
 > **Beta, Nutzung auf eigene Gefahr.** Inoffizielles Hobbyprojekt, nicht mit Xiaomi verbunden.
 
-## Was gegenueber dem Original geaendert wurde (Stand v1.25-Mod)
+## Was gegenueber dem Original geaendert wurde (Stand v1.26-Mod)
 - **Web-/Server-Manager in der App:** Mehrere lokale Server-IPs oder Webadressen direkt anlegen, bearbeiten und entfernen (inkl. Auto-Zoom / CSS-`zoom`, Auto-Reload, Kamera-Safe-Area und Uhr-Position).
 - **Darstellungs-Optimierung fuer Webseiten:** Modi *Sanft* (Scrollbalken aus, Raender gestrafft), *Fokus* (Kopf-/Fusszeilen ausblenden) und *Aus* (Original).
 - **Szenen-Verwaltung & Filter:** Filter (*Alle* / *Web & Eigene* / *Animationen*), Schnellleiste (`+ Web / Server`, `+ Datei`, `+ Ordner`) und `×`-Aktion zum Ausblenden/Entfernen (ausgeblendete Standard-Szenen lassen sich im Menue wiederherstellen).
@@ -31,5 +31,5 @@ Fork von [Dustnator/rueckdisplay](https://github.com/Dustnator/rueckdisplay) (MI
 | nach oben wischen | Standardmaessig gesperrt (ueber Benachrichtigung erreichbar, umschaltbar) |
 
 ## Lizenzen & Hinweise
-- Code-Basis: MIT License ([License](https://github.com/micv389/Rueckdisplay-Mod#)) – Dank an die urspruenglichen Mitwirkenden von [Dustnator/rueckdisplay](https://github.com/Dustnator/rueckdisplay).
+- Code-Basis: MIT License ([LICENSE](LICENSE)) – Dank an die urspruenglichen Mitwirkenden von [Dustnator/rueckdisplay](https://github.com/Dustnator/rueckdisplay).
 - Schriften: SIL Open Font License 1.1 (`assets/schriften/LIZENZ.txt`, `THIRD_PARTY_NOTICES.txt`).
