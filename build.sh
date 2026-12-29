@@ -23,7 +23,13 @@ if [ "$1" = musik ]; then APK=Rueckdisplay_Musik.apk; cp AndroidManifest.xml out
 aapt package -f -m -J gen -M out/AndroidManifest.xml -S res -A assets -I "$J" -0 arsc -F out/base.apk
 javac -nowarn -encoding UTF-8 -source 8 -target 8 -bootclasspath "$J" -d out/stubs $(find stubs -name '*.java')
 javac -nowarn -encoding UTF-8 -source 8 -target 8 -bootclasspath "$J" -cp out/stubs -d out/classes $(find src gen -name '*.java')
-dalvik-exchange --dex --min-sdk-version=29 --output=out/classes.dex out/classes
+if command -v dalvik-exchange >/dev/null 2>&1; then
+  dalvik-exchange --dex --min-sdk-version=29 --output=out/classes.dex out/classes
+else
+  D8_BIN=$(command -v d8 || find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" -name d8 2>/dev/null | sort -V | tail -n 1 || true)
+  [ -n "$D8_BIN" ] || { echo "Weder dalvik-exchange noch d8 gefunden."; exit 1; }
+  "$D8_BIN" --min-api 29 --lib "$J" --output out $(find out/classes -name '*.class')
+fi
 (cd out && zip -q base.apk classes.dex)
 zipalign -f -p 4 out/base.apk out/aligned.apk
 apksigner sign --ks "$KEY" --ks-pass env:KEY_PASS --min-sdk-version 29 --v2-signing-enabled true --v3-signing-enabled true --out $APK out/aligned.apk
