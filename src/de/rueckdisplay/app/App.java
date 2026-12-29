@@ -31,6 +31,8 @@ public final class App extends Application {
     static boolean avoidCamera(Context c) { return prefs(c).getBoolean("cut", false); }
     static boolean aod(Context c) { return prefs(c).getBoolean("aod", true); }
     static boolean auto(Context c) { return prefs(c).getBoolean("auto", true); }
+    static boolean pin(Context c) { return prefs(c).getBoolean("pin", true); }
+    static boolean lockXiaomi(Context c) { return prefs(c).getBoolean("lock_xiaomi", true); }
     static boolean music(Context c) { return prefs(c).getBoolean("music", true); }
     static boolean live(Context c) { return prefs(c).getBoolean("live", true); }
     static boolean messages(Context c) { return prefs(c).getBoolean("messages", true); }
