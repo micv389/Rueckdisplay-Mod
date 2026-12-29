@@ -23,12 +23,13 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install build tools (JDK, aapt, zipalign, apksigner)
+      - name: Install build tools (JDK, aapt, dalvik-exchange, zipalign, apksigner)
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             openjdk-17-jdk-headless \
             aapt \
+            dalvik-exchange \
             zipalign \
             apksigner \
             zip
@@ -37,17 +38,19 @@ jobs:
         id: sdk
         run: |
           JAR=""
-          for p in \
-            /usr/lib/android-sdk/platforms/android-33/android.jar \
-            /usr/lib/android-sdk/platforms/android-30/android.jar \
-            /usr/lib/android-sdk/platforms/android-29/android.jar \
-            /usr/lib/android-sdk/platforms/android-23/android.jar; do
-            if [ -f "$p" ]; then JAR="$p"; break; fi
+          for base in "${ANDROID_HOME:-/usr/local/lib/android/sdk}" "${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}" /usr/lib/android-sdk; do
+            for api in 33 34 32 31 30 29 23; do
+              if [ -f "$base/platforms/android-$api/android.jar" ]; then
+                JAR="$base/platforms/android-$api/android.jar"
+                break 2
+              fi
+            done
           done
           if [ -z "$JAR" ]; then
-            echo "No preinstalled android.jar found; checking SDK packages..."
-            find /usr -name "android.jar" 2>/dev/null || true
+            JAR=$(find /usr/local/lib/android/sdk /usr/lib/android-sdk -name "android.jar" 2>/dev/null | head -n 1 || true)
           fi
+          echo "Detected android.jar: $JAR"
+          test -n "$JAR"
           echo "jar=$JAR" >> "$GITHUB_OUTPUT"
 
       - name: Run project build.sh & tests
@@ -55,14 +58,9 @@ jobs:
           ANDROID_JAR: ${{ steps.sdk.outputs.jar }}
         run: |
           chmod +x ./build.sh ./test.sh
-          if [ -n "$ANDROID_JAR" ]; then
-            ./build.sh
-            if [ -f ./test.sh ]; then
-              ./test.sh
-            fi
-          else
-            echo "android.jar not found on runner image; skipping local APK compile."
-            exit 1
+          ./build.sh
+          if [ -f ./test.sh ]; then
+            ./test.sh
           fi
 
       - name: Prepare release asset
@@ -72,6 +70,12 @@ jobs:
           test -n "$APK_FILE"
           cp "$APK_FILE" release-assets/Rueckdisplay.apk
           ls -lh release-assets/Rueckdisplay.apk
+
+      - name: Upload APK as workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Rueckdisplay-APK
+          path: release-assets/Rueckdisplay.apk
 
       - name: Upload APK to Release
         if: github.event_name == 'release' || startsWith(github.ref, 'refs/tags/v')
