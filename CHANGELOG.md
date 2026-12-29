@@ -1,5 +1,10 @@
 # Verlauf / Changelog
 
+## v1.26 (29.12.2026)
+- **GitHub-Actions-Build repariert (`.github/workflows/release-apk.yml`):** Installiert jetzt `dalvik-exchange`, erkennt `android.jar` unter `$ANDROID_HOME` und lädt die fertige APK zusätzlich als Workflow-Artifact hoch.
+- **Robusteres `build.sh`:** Automatischer Fallback auf `d8`, falls `dalvik-exchange` auf einem Build-System nicht installiert ist.
+- **Dokumentation bereinigt:** Defekten `LICENSE`-Link in `README.md` und `README.en.md` korrigiert.
+
 ## v1.26-Mod (29.12.2026)
 - **GitHub-Actions-Build repariert (`.github/workflows/release-apk.yml`):** Installiert jetzt `dalvik-exchange`, erkennt `android.jar` unter `$ANDROID_HOME` und laedt die fertige APK zusaetzlich als Workflow-Artifact hoch.
 - **Robusteres `build.sh`:** Automatischer Fallback auf `d8`, falls `dalvik-exchange` auf einem Build-System nicht installiert ist.
