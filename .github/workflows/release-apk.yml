@@ -60,16 +60,41 @@ jobs:
             VER="${GITHUB_REF#refs/tags/v}"
           else
             VER="$(grep -oE 'android:versionName="[^"]+"' AndroidManifest.xml | head -n1 | sed -E 's/android:versionName="([^"]+)"/\1/')"
-            if [ -z "$VER" ]; then VER="1.29"; fi
+            if [ -z "$VER" ]; then VER="1.30"; fi
+          fi
           VER="${VER%-Mod}"
           VER="${VER%-mod}"
-          fi
           echo "Resolved version: v${VER}"
           echo "name=$VER" >> "$GITHUB_OUTPUT"
+
+      - name: Decode release keystore (if configured in Secrets)
+        id: sign
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_PASS_LEGACY: ${{ secrets.KEY_PASS }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: |
+          STORE_PW="${KEYSTORE_PASSWORD:-$KEY_PASS_LEGACY}"
+          ALIAS="${KEY_ALIAS:-k}"
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$STORE_PW" ]; then
+            printf '%s' "$KEYSTORE_BASE64" | tr -d ' \t\r\n' | base64 -d > key.jks
+            test -s key.jks
+            keytool -list -keystore key.jks -storepass "$STORE_PW" -alias "$ALIAS" >/dev/null
+            echo "Fester Release-Keystore geladen (Alias: $ALIAS)."
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Kein fester Keystore in GitHub Secrets gefunden – es wird ein temporaerer Schluessel erzeugt (Updates koennen nicht drueberinstalliert werden)."
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Run project build.sh & tests
         env:
           ANDROID_JAR: ${{ steps.sdk.outputs.jar }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_PASS: ${{ secrets.KEY_PASS }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           chmod +x ./build.sh ./test.sh
           ./build.sh
