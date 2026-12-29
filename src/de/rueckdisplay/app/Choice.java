@@ -33,9 +33,12 @@ final class Choice extends LinearLayout {
     void set(int now) {
         for (int i = 0; i < names.length; i++) {
             TextView t = (TextView) getChildAt(i);
-            t.setTextColor(i == now ? Ui.TEXT : Ui.GRAY);
-            t.setBackground(i == now ? Ui.plate(Ui.RAISED, Ui.dp(getContext(), 10)) : null);
-            Ui.say(t, names[i], i == now);
+            boolean sel = (i == now);
+            t.setTextColor(sel ? Ui.TEXT : Ui.GRAY);
+            t.setBackground(sel ? Ui.plate(Ui.RAISED, Ui.dp(getContext(), 10)) : null);
+            t.invalidate();
+            Ui.say(t, names[i], sel);
         }
+        invalidate();
     }
 }
