@@ -1,0 +1,290 @@
+package de.rueckdisplay.app;
+
+import android.app.Notification;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.net.Uri;
+import android.os.Build;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URI;
+import java.net.URL;
+import java.util.ArrayList;
+import java.util.List;
+import org.json.JSONObject;
+
+/**
+ * Prüft GitHub-Releases für micv389/Rueckdisplay-Mod (automatisch alle 24 h oder manuell),
+ * merkt sich ausgeblendete Versionen und zeigt einmalig eine Push-Benachrichtigung.
+ */
+final class UpdateCheck {
+    static final String REPO = "micv389/Rueckdisplay-Mod";
+    private static final String API_URL = "https://api.github.com/repos/" + REPO + "/releases/latest";
+    private static final String PREFS = "release_updates";
+    private static final String K_CHECKED_AT = "checked_at";
+    private static final String K_TAG = "release_tag";
+    private static final String K_NAME = "release_name";
+    private static final String K_NOTES = "release_notes";
+    private static final String K_URL = "release_url";
+    private static final String K_DISMISSED = "dismissed_tag";
+    private static final String K_NOTIFIED = "notified_tag";
+    private static final long CHECK_INTERVAL_MS = 24L * 60L * 60L * 1000L;
+    private static final String CHANNEL_ID = "updates";
+    private static final int NOTIFICATION_ID = 2;
+
+    static final class Release {
+        final String tag, name, notes, url;
+        Release(String tag, String name, String notes, String url) {
+            this.tag = tag; this.name = name; this.notes = notes; this.url = url;
+        }
+    }
+
+    static final class State {
+        final boolean checked;
+        final Release release;
+        final String dismissedTag;
+        final String error;
+        State(boolean checked, Release release, String dismissedTag, String error) {
+            this.checked = checked; this.release = release; this.dismissedTag = dismissedTag; this.error = error;
+        }
+        boolean hasNewer() { return release != null && newer(release.tag, MainActivity.VERSION); }
+        boolean isDismissed() { return release != null && release.tag.equals(dismissedTag); }
+    }
+
+    interface Callback { void onResult(State state); }
+
+    private static volatile boolean checking = false;
+
+    static boolean isChecking() { return checking; }
+
+    static State state(Context c) {
+        SharedPreferences p = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        return new State(p.getLong(K_CHECKED_AT, 0L) != 0L, cached(p), p.getString(K_DISMISSED, null), null);
+    }
+
+    static void dismiss(Context c, String tag) {
+        if (tag == null) return;
+        String clean = tag.trim();
+        if (clean.isEmpty()) return;
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(K_DISMISSED, clean).apply();
+        try {
+            NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null) nm.cancel(NOTIFICATION_ID);
+        } catch (Throwable ignored) {}
+    }
+
+    static void check(final Context context, final boolean force, final Callback cb) {
+        final Context app = context.getApplicationContext();
+        SharedPreferences p = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        long elapsed = System.currentTimeMillis() - p.getLong(K_CHECKED_AT, 0L);
+        if (!force && elapsed >= 0L && elapsed < CHECK_INTERVAL_MS) {
+            final State st = state(app);
+            if (st.hasNewer()) notifyIfNew(app, st.release, false);
+            if (cb != null) App.MAIN.post(new Runnable() { public void run() { cb.onResult(st); }});
+            return;
+        }
+        if (checking) return;
+        checking = true;
+        Thread th = new Thread(new Runnable() { public void run() {
+            State res;
+            try {
+                Release r = fetch();
+                save(app, r);
+                res = state(app);
+                if (res.hasNewer()) notifyIfNew(app, r, false);
+                App.log("Update-Check: " + r.tag + (res.hasNewer() ? " (neu verfügbar)" : " (aktuell)"));
+            } catch (Throwable t) {
+                String msg = t.getMessage();
+                if (msg == null || msg.trim().isEmpty()) {
+                    msg = Lang.of("Update-Prüfung fehlgeschlagen", "Update check failed");
+                }
+                SharedPreferences sp = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+                res = new State(sp.getLong(K_CHECKED_AT, 0L) != 0L, cached(sp), sp.getString(K_DISMISSED, null), msg);
+                App.log("Update-Check Fehler: " + msg);
+            } finally {
+                checking = false;
+            }
+            final State finalRes = res;
+            if (cb != null) App.MAIN.post(new Runnable() { public void run() { cb.onResult(finalRes); }});
+        }}, "update-check");
+        th.setDaemon(true);
+        th.start();
+    }
+
+    private static Release fetch() throws Exception {
+        HttpURLConnection conn = (HttpURLConnection) new URL(API_URL).openConnection();
+        conn.setConnectTimeout(10000);
+        conn.setReadTimeout(15000);
+        conn.setRequestMethod("GET");
+        conn.setRequestProperty("Accept", "application/vnd.github+json");
+        conn.setRequestProperty("X-GitHub-Api-Version", "2022-11-28");
+        conn.setRequestProperty("User-Agent", "Rueckdisplay-Mod/" + MainActivity.VERSION);
+        try {
+            int code = conn.getResponseCode();
+            if (code < 200 || code >= 300) {
+                throw new Exception("GitHub HTTP " + code);
+            }
+            InputStream in = conn.getInputStream();
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buf = new byte[4096];
+            int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            in.close();
+            return parse(new String(out.toByteArray(), "UTF-8"));
+        } finally {
+            conn.disconnect();
+        }
+    }
+
+    static Release parse(String body) throws Exception {
+        JSONObject o = new JSONObject(body);
+        String tag = o.optString("tag_name", "").trim();
+        String url = o.optString("html_url", "").trim();
+        if (tag.isEmpty() || url.isEmpty()) throw new Exception("Ungültige Release-Antwort");
+        URI uri = new URI(url);
+        if (!"https".equals(uri.getScheme()) || !"github.com".equals(uri.getHost())
+                || uri.getPath() == null || !uri.getPath().startsWith("/" + REPO + "/releases/")) {
+            throw new Exception("Unerwarteter Release-Link");
+        }
+        String name = o.optString("name", "").trim();
+        if (name.isEmpty()) name = tag;
+        String notes = o.optString("body", "");
+        return new Release(tag, name, notes, url);
+    }
+
+    private static void save(Context c, Release r) {
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putLong(K_CHECKED_AT, System.currentTimeMillis())
+                .putString(K_TAG, r.tag)
+                .putString(K_NAME, r.name)
+                .putString(K_NOTES, r.notes)
+                .putString(K_URL, r.url)
+                .apply();
+    }
+
+    private static Release cached(SharedPreferences p) {
+        String tag = p.getString(K_TAG, null);
+        String url = p.getString(K_URL, null);
+        if (tag == null || tag.trim().isEmpty() || url == null || url.trim().isEmpty()) return null;
+        String name = p.getString(K_NAME, tag);
+        String notes = p.getString(K_NOTES, "");
+        return new Release(tag, name != null && !name.trim().isEmpty() ? name : tag, notes != null ? notes : "", url);
+    }
+
+    static void ensureChannel(Context c) {
+        if (Build.VERSION.SDK_INT < 26) return;
+        try {
+            NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm == null) return;
+            Class<?> chCls = Class.forName("android.app.NotificationChannel");
+            Object ch = chCls.getConstructor(String.class, CharSequence.class, int.class)
+                    .newInstance(CHANNEL_ID, Lang.of("App-Updates", "App updates"), 3); // IMPORTANCE_DEFAULT = 3
+            NotificationManager.class.getMethod("createNotificationChannel", chCls).invoke(nm, ch);
+        } catch (Throwable ignored) {}
+    }
+
+    static void notifyIfNew(Context c, Release r, boolean force) {
+        SharedPreferences p = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        if (!force && r.tag.equals(p.getString(K_DISMISSED, null))) return;
+        if (!force && r.tag.equals(p.getString(K_NOTIFIED, null))) return;
+        if (Build.VERSION.SDK_INT >= 33) {
+            if (c.checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) return;
+        }
+        try {
+            ensureChannel(c);
+            Notification.Builder b;
+            if (Build.VERSION.SDK_INT >= 26) {
+                b = Notification.Builder.class.getConstructor(Context.class, String.class).newInstance(c, CHANNEL_ID);
+            } else {
+                b = new Notification.Builder(c);
+            }
+            int flags = PendingIntent.FLAG_UPDATE_CURRENT | 0x04000000; // FLAG_IMMUTABLE
+            Intent openApp = new Intent(c, MainActivity.class);
+            openApp.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            PendingIntent appPi = PendingIntent.getActivity(c, NOTIFICATION_ID, openApp, flags);
+
+            Intent openRel = new Intent(Intent.ACTION_VIEW, Uri.parse(r.url));
+            PendingIntent relPi = PendingIntent.getActivity(c, NOTIFICATION_ID + 1, openRel, flags);
+
+            String tagLabel = displayTag(r.tag);
+            String title = Lang.of("Rückdisplay-Mod " + tagLabel + " verfügbar", "Rückdisplay-Mod " + tagLabel + " available");
+            String text = Lang.of("Installiert: v" + MainActivity.VERSION + " · Tippen zum Öffnen",
+                    "Installed: v" + MainActivity.VERSION + " · Tap to open");
+            String preview = plain(r.notes);
+            if (preview.length() > 160) preview = preview.substring(0, 160) + "…";
+            String big = preview.isEmpty() ? text : (text + "\n" + preview);
+
+            Notification n = b.setSmallIcon(R.drawable.ic_note)
+                    .setContentTitle(title)
+                    .setContentText(text)
+                    .setStyle(new Notification.BigTextStyle().bigText(big))
+                    .setContentIntent(appPi)
+                    .addAction(new Notification.Action.Builder(R.drawable.ic_note,
+                            Lang.of("Release öffnen", "View release"), relPi).build())
+                    .setAutoCancel(true)
+                    .build();
+            NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null) {
+                nm.notify(NOTIFICATION_ID, n);
+                p.edit().putString(K_NOTIFIED, r.tag).apply();
+            }
+        } catch (Throwable t) {
+            App.log("Update-Mitteilung: " + t);
+        }
+    }
+
+    static String displayTag(String tag) {
+        if (tag == null) return "";
+        String t = tag.trim();
+        return t.startsWith("v") || t.startsWith("V") ? ("v" + t.substring(1)) : ("v" + t);
+    }
+
+    /** Vergleicht numerische Versionsteile (z. B. v1.27-Mod > 1.26-Mod). */
+    static boolean newer(String remoteTag, String localVersion) {
+        List<Integer> r = nums(remoteTag);
+        List<Integer> l = nums(localVersion);
+        if (r.isEmpty() || l.isEmpty()) return false;
+        int max = Math.max(r.size(), l.size());
+        for (int i = 0; i < max; i++) {
+            int rv = i < r.size() ? r.get(i) : 0;
+            int lv = i < l.size() ? l.get(i) : 0;
+            if (rv != lv) return rv > lv;
+        }
+        return false;
+    }
+
+    private static List<Integer> nums(String raw) {
+        List<Integer> out = new ArrayList<Integer>();
+        if (raw == null) return out;
+        String s = raw.trim();
+        if (s.startsWith("v") || s.startsWith("V")) s = s.substring(1);
+        int cut = s.indexOf('-');
+        if (cut >= 0) s = s.substring(0, cut);
+        cut = s.indexOf('+');
+        if (cut >= 0) s = s.substring(0, cut);
+        String[] parts = s.split("\\.");
+        for (String p : parts) {
+            if (p.isEmpty()) return new ArrayList<Integer>();
+            try { out.add(Integer.parseInt(p)); } catch (NumberFormatException e) { return new ArrayList<Integer>(); }
+        }
+        return out;
+    }
+
+    static String plain(String notes) {
+        if (notes == null) return "";
+        return notes
+                .replaceAll("\\*\\*(.+?)\\*\\*", "$1")
+                .replaceAll("`([^`]*)`", "$1")
+                .replaceAll("(?m)^#+[ \\t]*", "")
+                .replaceAll("(?m)^[ \\t]*[-*][ \\t]+", "• ")
+                .replaceAll("\\[([^\\]]+)\\]\\([^)]*\\)", "$1")
+                .trim();
+    }
+
+    private UpdateCheck() {}
+}
