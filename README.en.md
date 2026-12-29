@@ -7,7 +7,7 @@ Fork of [Dustnator/rueckdisplay](https://github.com/Dustnator/rueckdisplay) (MIT
 > **Permissions & network note:** Unlike the upstream project, this fork uses the `INTERNET` permission (`usesCleartextTraffic="true"`) so local server IPs (e.g. `http://192.168.x.x:port`) and web URLs can be shown directly on the rear display.
 > **Beta, use at your own risk.** Unofficial hobby project, not affiliated with Xiaomi.
 
-## Changes compared to upstream (v1.29)
+## Changes compared to upstream (v1.30)
 - **Built-in web/server manager:** Add, edit, and remove multiple local server IPs or web addresses (including auto-zoom / CSS `zoom`, auto-reload, camera safe area, and clock position).
 - **Web page rendering modes:** *Soft* (hide scrollbars, tighten margins), *Focus* (hide headers/footers), and *Off* (original).
 - **Scene management & filters:** Filters (*All* / *Web & Custom* / *Animations*), quick bar (`+ Web / Server`, `+ File`, `+ Folder`), and `×` hide/remove actions (hidden stock scenes can be restored from the menu).
