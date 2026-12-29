@@ -47,7 +47,12 @@ public class KeeperService extends Service implements DisplayManager.DisplayList
     static boolean running() { return instance != null; }
 
     /** Auswahl oder Einstellung geändert: Ist das Fenster hinten zu sehen, reicht ein Überblenden. */
+    static void syncSettings() {
+        if (instance != null) instance.brain.setPinMode(App.pin(instance));
+    }
+
     static boolean refreshed() {
+        syncSettings();
         RearActivity a = RearActivity.current;
         if (instance == null || a == null || !a.started || !a.onRear()) return false;
         a.reload();
@@ -57,6 +62,7 @@ public class KeeperService extends Service implements DisplayManager.DisplayList
     @Override public void onCreate() {
         super.onCreate();
         instance = this;
+        brain.setPinMode(App.pin(this));
         try { startForeground(1, note()); }
         catch (Throwable t) { App.log("Dienst darf gerade nicht starten: " + t); stopSelf(); }
         ((DisplayManager) getSystemService(DISPLAY_SERVICE)).registerDisplayListener(this, App.MAIN);
@@ -71,6 +77,7 @@ public class KeeperService extends Service implements DisplayManager.DisplayList
         String a = i == null ? null : i.getAction();
         if (STOP.equals(a)) { App.prefs(this).edit().putBoolean("on", false).apply(); shutdown(); return START_NOT_STICKY; }
         App.prefs(this).edit().putBoolean("on", true).apply();
+        brain.setPinMode(App.pin(this));
         if (XIAOMI_SCREEN.equals(a)) brain.swipe(Rules.OTHER, false);
         else if (i == null) { App.log("Vom System neu gestartet"); brain.arrive(); } // kein Knopfdruck, also vorn nicht stören
         else if (BOOT.equals(a)) App.MAIN.postDelayed(new Runnable() { public void run() { // Xiaomis Anzeige erst fertig starten lassen
@@ -150,7 +157,7 @@ public class KeeperService extends Service implements DisplayManager.DisplayList
     @Override public long now() { return SystemClock.elapsedRealtime(); }
     @Override public boolean lit() { Display r = App.rear(this); return r != null && r.getState() == Display.STATE_ON; }
     @Override public boolean unlocked() { return !((KeyguardManager) getSystemService(KEYGUARD_SERVICE)).isKeyguardLocked(); }
-    @Override public boolean shown() { RearActivity a = RearActivity.current; return a != null && a.started && a.onRear(); }
+    @Override public boolean shown() { RearActivity a = RearActivity.current; return a != null && a.started && a.onRear() && (!App.pin(this) || a.resumed); }
     @Override public boolean alive() { RearActivity a = RearActivity.current; return a != null && a.onRear(); }
     @Override public boolean canLaunch() { return !misplaced && (Page.visible() || shown() || Settings.canDrawOverlays(this)); }
     @Override public boolean mayLight() { return App.lit(this) && upright(); }
