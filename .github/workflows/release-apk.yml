@@ -4,12 +4,10 @@ on:
   push:
     tags:
       - 'v*'
-  release:
-    types: [published]
   workflow_dispatch:
     inputs:
-      tag:
-        description: 'Optional release tag (e.g. v1.26-Mod)'
+      version:
+        description: 'Versionsname (leer = automatisch aus AndroidManifest.xml)'
         required: false
         default: ''
 
@@ -21,7 +19,7 @@ jobs:
     runs-on: ubuntu-22.04
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Install build tools (JDK, aapt, dalvik-exchange, zipalign, apksigner)
         run: |
@@ -53,6 +51,20 @@ jobs:
           test -n "$JAR"
           echo "jar=$JAR" >> "$GITHUB_OUTPUT"
 
+      - name: Determine version
+        id: ver
+        run: |
+          if [ -n "${{ github.event.inputs.version }}" ]; then
+            VER="${{ github.event.inputs.version }}"
+          elif [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            VER="${GITHUB_REF#refs/tags/v}"
+          else
+            VER="$(grep -oE 'android:versionName="[^"]+"' AndroidManifest.xml | head -n1 | sed -E 's/android:versionName="([^"]+)"/\1/')"
+            if [ -z "$VER" ]; then VER="1.28-Mod"; fi
+          fi
+          echo "Resolved version: v${VER}"
+          echo "name=$VER" >> "$GITHUB_OUTPUT"
+
       - name: Run project build.sh & tests
         env:
           ANDROID_JAR: ${{ steps.sdk.outputs.jar }}
@@ -63,24 +75,32 @@ jobs:
             ./test.sh
           fi
 
-      - name: Prepare release asset
+      - name: Prepare dynamic release asset
+        env:
+          VERSION_NAME: ${{ steps.ver.outputs.name }}
         run: |
           mkdir -p release-assets
-          APK_FILE=$(find . -maxdepth 2 -name '*.apk' -type f | head -n 1)
+          if [ -f ./Rueckdisplay.apk ]; then
+            APK_FILE="./Rueckdisplay.apk"
+          else
+            APK_FILE=$(find . -maxdepth 1 -name '*.apk' -type f | head -n 1)
+          fi
           test -n "$APK_FILE"
-          cp "$APK_FILE" release-assets/Rueckdisplay.apk
-          ls -lh release-assets/Rueckdisplay.apk
+          APK_NAME="Rueckdisplay-Mod_v${VERSION_NAME}.apk"
+          cp "$APK_FILE" "release-assets/${APK_NAME}"
+          echo "APK_NAME=${APK_NAME}" >> "$GITHUB_ENV"
+          ls -lh "release-assets/${APK_NAME}"
 
       - name: Upload APK as workflow artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
-          name: Rueckdisplay-APK
-          path: release-assets/Rueckdisplay.apk
+          name: Rueckdisplay-Mod-APK
+          path: release-assets/*.apk
 
-      - name: Upload APK to Release
-        if: github.event_name == 'release' || startsWith(github.ref, 'refs/tags/v')
+      - name: Upload APK to Tag Release
+        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          files: release-assets/Rueckdisplay.apk
+          files: release-assets/*.apk
