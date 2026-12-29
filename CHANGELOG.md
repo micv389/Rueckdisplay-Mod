@@ -1,9 +1,12 @@
 # Verlauf / Changelog
 
-## v1.26 (29.12.2026)
-- **GitHub-Actions-Build repariert (`.github/workflows/release-apk.yml`):** Installiert jetzt `dalvik-exchange`, erkennt `android.jar` unter `$ANDROID_HOME` und lädt die fertige APK zusätzlich als Workflow-Artifact hoch.
-- **Robusteres `build.sh`:** Automatischer Fallback auf `d8`, falls `dalvik-exchange` auf einem Build-System nicht installiert ist.
-- **Dokumentation bereinigt:** Defekten `LICENSE`-Link in `README.md` und `README.en.md` korrigiert.
+## v1.28-Mod (29.12.2026)
+- **Kompilier- & Workflow-Fix:** Unbeendeten Zeilenumbruch-String in `MainActivity.java` (`openUpdateSheet`) korrigiert, Lifecycle-Schutz (`isFinishing`/`isDestroyed`) im Update-Callback ergänzt und in `.github/workflows/release-apk.yml` sichergestellt, dass immer die fertig signierte `./Rueckdisplay.apk` (nie `out/base.apk`) als dynamisches Release-Asset `Rueckdisplay-Mod_v<Version>.apk` verpackt wird.
+
+## v1.27-Mod (29.12.2026)
+- **Integrierter Update-Check (`UpdateCheck.java`):** Automatische Pruefung alle 24 Stunden + manueller Check im Zahnrad-Menue, wegdrueckbares Top-Banner in der App sowie einmalige Android-Push-Benachrichtigung (inkl. *Release oeffnen*-Aktion).
+- **App-Footer & Kennzeichnung:** Unten in der App und im Einstellungs-Menue steht nun dynamisch `Rückdisplay-Mod · micv389 · v1.27-Mod`.
+- **Dynamischer GitHub-Workflow (`.github/workflows/release-apk.yml`):** Auf `actions/checkout@v5` und `actions/upload-artifact@v5` aktualisiert; erzeugt dynamisch `Rueckdisplay-Mod_v<Version>.apk` ohne doppelte Workflow-Laeufe.
 
 ## v1.26-Mod (29.12.2026)
 - **GitHub-Actions-Build repariert (`.github/workflows/release-apk.yml`):** Installiert jetzt `dalvik-exchange`, erkennt `android.jar` unter `$ANDROID_HOME` und laedt die fertige APK zusaetzlich als Workflow-Artifact hoch.
