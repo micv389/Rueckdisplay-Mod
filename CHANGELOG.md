@@ -1,5 +1,8 @@
 # Verlauf / Changelog
 
+## v1.28 (29.12.2026)
+- **Kompilier- & Workflow-Fix:** Unbeendeten Zeilenumbruch-String in `MainActivity.java` (`openUpdateSheet`) korrigiert, Lifecycle-Schutz (`isFinishing`/`isDestroyed`) im Update-Callback ergänzt und in `.github/workflows/release-apk.yml` sichergestellt, dass immer die fertig signierte `Rueckdisplay_v1.28-Mod.apk` (nie `Rueckdisplay_v1.28-Mod.apk`) als dynamisches Release-Asset `Rueckdisplay_v1.28-Mod.apk` verpackt wird.
+
 ## v1.28-Mod (29.12.2026)
 - **Kompilier- & Workflow-Fix:** Unbeendeten Zeilenumbruch-String in `MainActivity.java` (`openUpdateSheet`) korrigiert, Lifecycle-Schutz (`isFinishing`/`isDestroyed`) im Update-Callback ergänzt und in `.github/workflows/release-apk.yml` sichergestellt, dass immer die fertig signierte `./Rueckdisplay.apk` (nie `out/base.apk`) als dynamisches Release-Asset `Rueckdisplay-Mod_v<Version>.apk` verpackt wird.
 
