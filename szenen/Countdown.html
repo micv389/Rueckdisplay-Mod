@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Countdown</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="uhr" content="aus">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: #020617; color: #f8fafc;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    user-select: none; -webkit-user-select: none;
+  }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; }
+  .safe {
+    position: fixed; top: 0; right: 0; bottom: 0; left: 32%;
+    padding: 24px 26px 22px 16px;
+    display: flex; flex-direction: column; justify-content: space-between;
+  }
+  .top { display: flex; justify-content: space-between; align-items: center; }
+  .clk { font-size: 30px; font-weight: 800; color: rgba(248,250,252,0.88); }
+  .badge {
+    font-size: 14px; font-weight: 800; padding: 5px 12px; border-radius: 999px;
+    background: rgba(56,189,248,0.18); border: 1px solid rgba(56,189,248,0.45); color: #7dd3fc;
+  }
+  .center { text-align: center; }
+  .ev-title { font-size: 32px; font-weight: 850; letter-spacing: -0.02em; margin-bottom: 18px; }
+  .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+  .box {
+    background: rgba(15,23,42,0.72); border: 1px solid rgba(148,163,184,0.25);
+    border-radius: 16px; padding: 14px 6px;
+  }
+  .num { font-size: 46px; font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; }
+  .lbl { font-size: 13px; font-weight: 700; text-transform: uppercase; color: #94a3b8; margin-top: 6px; }
+  .foot { text-align: center; font-size: 14px; color: rgba(148,163,184,0.8); }
+</style>
+</head>
+<body>
+<canvas id="bg"></canvas>
+<div class="safe">
+  <div class="top">
+    <div class="clk" id="clk">--:--</div>
+    <div class="badge" id="idxBadge">1 / 3</div>
+  </div>
+  <div class="center">
+    <div class="ev-title" id="evTitle">Neujahr</div>
+    <div class="grid">
+      <div class="box"><div class="num" id="d">00</div><div class="lbl">Tage</div></div>
+      <div class="box"><div class="num" id="h">00</div><div class="lbl">Std</div></div>
+      <div class="box"><div class="num" id="m">00</div><div class="lbl">Min</div></div>
+      <div class="box"><div class="num" id="s">00</div><div class="lbl">Sek</div></div>
+    </div>
+  </div>
+  <div class="foot" id="footHint">Tippen für nächsten Countdown</div>
+</div>
+<script>
+const nowYear = new Date().getFullYear();
+const nextYear = nowYear + 1;
+const EVENTS = [
+  { name: 'Silvester ' + nextYear, date: new Date(nextYear, 0, 1, 0, 0, 0), col: '#38bdf8' },
+  { name: 'Sommeranfang', date: new Date(new Date().getMonth() >= 5 ? nextYear : nowYear, 5, 21, 0, 0, 0), col: '#fbbf24' },
+  { name: 'Weihnachten', date: new Date(new Date().getMonth() === 11 && new Date().getDate() >= 24 ? nextYear : nowYear, 11, 24, 18, 0, 0), col: '#34d399' },
+];
+let cur = 0;
+
+function pad(n) { return String(Math.max(0, Math.floor(n))).padStart(2, '0'); }
+function update() {
+  const now = new Date();
+  document.getElementById('clk').textContent = pad(now.getHours()) + ':' + pad(now.getMinutes());
+  const ev = EVENTS[cur];
+  document.getElementById('evTitle').textContent = ev.name;
+  document.getElementById('evTitle').style.color = ev.col;
+  document.getElementById('idxBadge').textContent = (cur + 1) + ' / ' + EVENTS.length;
+  const diff = Math.max(0, ev.date.getTime() - now.getTime()) / 1000;
+  const d = Math.floor(diff / 86400);
+  const h = Math.floor((diff % 86400) / 3600);
+  const m = Math.floor((diff % 3600) / 60);
+  const s = Math.floor(diff % 60);
+  document.getElementById('d').textContent = String(d);
+  document.getElementById('h').textContent = pad(h);
+  document.getElementById('m').textContent = pad(m);
+  document.getElementById('s').textContent = pad(s);
+}
+document.addEventListener('click', () => { cur = (cur + 1) % EVENTS.length; update(); });
+update();
+setInterval(update, 500);
+
+// Dezente Sternen-Animation
+const c = document.getElementById('bg'), x = c.getContext('2d');
+let W = 0, H = 0, pts = [];
+function resize() {
+  W = c.width = innerWidth || 976; H = c.height = innerHeight || 596;
+  pts = Array.from({length: 48}, () => ({ x: Math.random()*W, y: Math.random()*H, r: 1 + Math.random()*2.2, v: 0.25 + Math.random()*0.6 }));
+}
+resize();
+addEventListener('resize', resize);
+function anim() {
+  x.fillStyle = '#020617'; x.fillRect(0, 0, W, H);
+  const ev = EVENTS[cur];
+  const g = x.createRadialGradient(W*0.72, H*0.42, 10, W*0.72, H*0.42, W*0.55);
+  g.addColorStop(0, ev.col + '33'); g.addColorStop(1, 'transparent');
+  x.fillStyle = g; x.fillRect(0, 0, W, H);
+  x.fillStyle = 'rgba(255,255,255,0.55)';
+  for (const p of pts) {
+    p.y -= p.v; if (p.y < -5) { p.y = H + 5; p.x = Math.random()*W; }
+    x.beginPath(); x.arc(p.x, p.y, p.r, 0, Math.PI*2); x.fill();
+  }
+  requestAnimationFrame(anim);
+}
+anim();
+</script>
+</body>
+</html>
