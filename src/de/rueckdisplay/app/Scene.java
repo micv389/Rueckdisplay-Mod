@@ -39,8 +39,13 @@ final class Scene {
         this.optMode = ("focus".equals(optMode) || "off".equals(optMode)) ? optMode : "soft";
     }
 
+    static final String ID_COUNTDOWN = "countdown";
+    static final String ID_WEATHER = "weather";
     private static Scene made(String id, String de, String en, boolean clockTop) {
         return new Scene(id, "builtin", de, en, "s_" + id + ".html", clockTop, false, false);
+    }
+    private static Scene madeNoClock(String id, String de, String en) {
+        return new Scene(id, "builtin", de, en, "s_" + id + ".html", false, true, false);
     }
 
     static final String FOLDER = "dir:"; // so beginnen die Kennungen aus dem eigenen Ordner
@@ -73,6 +78,9 @@ final class Scene {
         made("wal", "Himmelswal", "Sky whale", false),
         made("neon", "Neonfahrt", "Neon drive", false),
         made("gluehwurm", "Zauberwald", "Enchanted forest", false),
+        madeNoClock(ID_COUNTDOWN, "Countdown", "Countdown"),
+        madeNoClock(ID_WEATHER, "Wetter", "Weather"),
+        made("lavalampe", "Lavalampe", "Lava lamp", false),
     };
 
     String title() { return en == null ? title : Lang.of(title, en); }
@@ -133,6 +141,18 @@ final class Scene {
     static void select(Context c, Scene s) {
         App.prefs(c).edit().putString("scene", s.id).apply();
         App.log("Hauptscreen: " + s.title());
+    }
+
+    static Scene step(Context c, int delta) {
+        List<Scene> list = all(c);
+        if (list.size() <= 1) return current(c);
+        String curId = current(c).id;
+        int idx = 0;
+        for (int i = 0; i < list.size(); i++) { if (list.get(i).id.equals(curId)) { idx = i; break; } }
+        int nextIdx = ((idx + delta) % list.size() + list.size()) % list.size();
+        Scene next = list.get(nextIdx);
+        select(c, next);
+        return next;
     }
 
     static synchronized Scene add(Context c, String id, String kind, String title, String file) {
