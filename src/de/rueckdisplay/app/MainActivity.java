@@ -11,6 +11,7 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.ComponentName;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Build;
@@ -39,8 +40,8 @@ import java.util.Map;
  * (Web/Server, Dateien, Ordner & Animationen) und die Uhr-Kachel – alles ohne doppelte Einträge.
  */
 public class MainActivity extends Page {
-    private static final int PICK = 7, FOLDER = 8;
-    static final String VERSION = "1.31";
+    private static final int PICK = 7, FOLDER = 8, REQ_LOCATION = 2;
+    static final String VERSION = "1.32";
     private static final List<String> LOOKS = Arrays.asList("fill", "cut", "player", "rot", "file", "web", "countdown", "weather");
     private static final int[] WEB_SCALES = {0, 50, 60, 70, 85, 100};
     private static final int[] WEB_RELOADS = {0, 15, 30, 60, 300};
@@ -315,8 +316,10 @@ public class MainActivity extends Page {
         q.row(updLabel, st.hasNewer() ? Ui.GREEN : Ui.TEXT, false, new Runnable() { public void run() { openUpdateSheet(false); }});
         q.row(t("Anzeige, Ruhezeit & Akku", "Display, quiet hours & battery") + "  ›", Ui.TEXT, false, new Runnable() { public void run() { openDisplaySettings(); }});
         q.row(t("Gesten hinten anpassen", "Configure rear gestures") + "  ›", Ui.TEXT, false, new Runnable() { public void run() { openGesturesSheet(); }});
-        String wSub = WeatherStore.configured(this) ? (" (" + WeatherStore.cityLabel(this) + ")") : "";
-        q.row(t("Wetter & Ort", "Weather & city") + wSub + "  ›", Ui.TEXT, false, new Runnable() { public void run() { openWeatherSheet(); }});
+        String wSub = WeatherStore.configured(this)
+                ? (" (" + (WeatherStore.autoActive(this) ? t("Auto · ", "Auto · ") : "") + WeatherStore.cityLabel(this) + ")")
+                : "";
+        q.row(t("Wetter & Standort", "Weather & location") + wSub + "  ›", Ui.TEXT, false, new Runnable() { public void run() { openWeatherSheet(); }});
         q.row(t("Countdown-Termine", "Countdown events") + " (" + CountdownStore.list(this).size() + ")  ›", Ui.TEXT, false, new Runnable() { public void run() { openCountdownsSheet(); }});
         if (Inbox.built(this)) {
             q.row(t("Musik & Hinweise", "Music & notices") + "  ›", Ui.TEXT, false, new Runnable() { public void run() { openMusicSettings(); }});
@@ -536,17 +539,85 @@ public class MainActivity extends Page {
     private void gesture(LinearLayout l, String what, String effect) { row(l, what, null, Ui.label(this, effect, 14, Ui.GRAY, Fonts.plain(this)), null); }
 
     // =========================================================================
-    // WETTER & ORT (Open-Meteo, komplett ohne GPS-Zwang & ohne Shizuku)
+    // WETTER & STANDORT (Manueller Ort ODER optionaler automatischer Standort)
     // =========================================================================
+    private void fetchWeatherWithToast(final String loadingMsg, final String okPrefix) {
+        Toast.makeText(MainActivity.this, loadingMsg, Toast.LENGTH_SHORT).show();
+        WeatherStore.refresh(MainActivity.this, true, true, new WeatherStore.Done() {
+            @Override public void result(boolean ok, String msg) {
+                phone.refreshEnv();
+                phone.restyle();
+                fillSceneExtras();
+                Toast.makeText(MainActivity.this,
+                        ok ? (okPrefix + WeatherStore.summary(MainActivity.this)) : msg,
+                        ok ? Toast.LENGTH_SHORT : Toast.LENGTH_LONG).show();
+            }
+        });
+    }
+
     private void openWeatherSheet() {
+        final boolean hasLocPerm = WeatherStore.hasLocationPermission(this);
+        final boolean[] autoMode = { WeatherStore.useDeviceLocation(this) };
+
         String curSummary = WeatherStore.hasFreshData(this)
-                ? (t("Aktuell: ", "Current: ") + WeatherStore.summary(this))
-                : t("Trage deinen Ort ein – das Wetter erscheint in der Wetter-Szene und optional unter der Uhr.",
-                    "Enter your city — weather appears in the Weather scene and optionally below the clock.");
-        final Sheet q = new Sheet(this, t("Wetter & Ort", "Weather & city"), curSummary);
-        final EditText inpCity = styledInput(t("Ort (z. B. Neuenhaus, Berlin)", "City (e.g. Berlin, London)"), WeatherStore.cityLabel(this), false);
-        q.add(Ui.label(this, t("Ort", "City"), 13, Ui.GRAY, Fonts.bold(this)), 12);
-        q.add(inpCity, 6);
+                ? (t("Aktuell: ", "Current: ") + WeatherStore.summary(this)
+                    + (WeatherStore.autoActive(this) ? t(" (Auto-Standort)", " (Auto location)") : t(" (Manuell)", " (Manual)")))
+                : t("Wähle zwischen manuellem Ortsnamen oder optionalem automatischen Handy-Standort (ungefähre Position, ohne GPS-Zwang).",
+                    "Choose a manual city name or optional automatic device location (coarse position only, no GPS required).");
+
+        final Sheet q = new Sheet(this, t("Wetter & Standort", "Weather & location"), curSummary);
+
+        final LinearLayout manualBox = new LinearLayout(this);
+        manualBox.setOrientation(LinearLayout.VERTICAL);
+        final EditText inpCity = styledInput(t("Ort (z. B. Neuenhaus, Berlin)", "City (e.g. Berlin, London)"), WeatherStore.manualCityLabel(this), false);
+        manualBox.addView(Ui.label(this, t("Ort", "City"), 13, Ui.GRAY, Fonts.bold(this)));
+        LinearLayout.LayoutParams ipLp = new LinearLayout.LayoutParams(-1, -2);
+        ipLp.topMargin = dp(6);
+        manualBox.addView(inpCity, ipLp);
+
+        final LinearLayout autoBox = new LinearLayout(this);
+        autoBox.setOrientation(LinearLayout.VERTICAL);
+        autoBox.setBackground(Ui.plate(Ui.LINE, dp(14)));
+        autoBox.setPadding(dp(14), dp(12), dp(14), dp(12));
+        String autoStatus = hasLocPerm
+                ? (WeatherStore.autoCityLabel(this).length() > 0
+                    ? t("Standort-Freigabe aktiv · Erkannter Ort: ", "Location access granted · Detected: ") + WeatherStore.autoCityLabel(this)
+                    : t("Standort-Freigabe aktiv · Bereit zum Abrufen des lokalen Wetters.", "Location access granted · Ready to fetch local weather."))
+                : t("Optional: Die App fragt nur den ungefähren Handy-Standort (Stadt-Genauigkeit) für Open-Meteo ab.",
+                    "Optional: Requests approximate location (city-level only) for Open-Meteo weather.");
+        autoBox.addView(Ui.label(this,
+                hasLocPerm ? t("Automatischer Standort bereit", "Automatic location ready")
+                        : t("Standort-Freigabe optional", "Location access optional"),
+                14, hasLocPerm ? Ui.GREEN : Ui.TEXT, Fonts.bold(this)));
+        TextView autoInfo = Ui.label(this, autoStatus, 13, Ui.GRAY, Fonts.plain(this));
+        LinearLayout.LayoutParams aiLp = new LinearLayout.LayoutParams(-1, -2);
+        aiLp.topMargin = dp(4);
+        autoBox.addView(autoInfo, aiLp);
+
+        final TextView primaryBtn = Ui.pill(this, "", true, new Runnable() { public void run() {}});
+        final String[] modeNames = { t("Manuell", "Manual"), t("Auto-Standort", "Auto location") };
+        final Choice[] choiceRef = new Choice[1];
+        final Runnable syncModeUi = new Runnable() { public void run() {
+            boolean isAuto = autoMode[0];
+            if (choiceRef[0] != null) choiceRef[0].set(isAuto ? 1 : 0);
+            manualBox.setVisibility(isAuto ? View.GONE : View.VISIBLE);
+            autoBox.setVisibility(isAuto ? View.VISIBLE : View.GONE);
+            if (isAuto) {
+                primaryBtn.setText(hasLocPerm
+                        ? t("Standort & Wetter laden", "Refresh location & weather")
+                        : t("Standort freigeben & laden", "Allow location & load"));
+            } else {
+                primaryBtn.setText(t("Ort speichern & laden", "Save & load city"));
+            }
+        }};
+        choiceRef[0] = new Choice(this, modeNames, modeNames, new Choice.Pick() { public void at(int i) {
+            autoMode[0] = (i == 1);
+            syncModeUi.run();
+        }});
+        q.add(choiceRef[0], 12);
+        q.add(manualBox, 12);
+        q.add(autoBox, 12);
+        syncModeUi.run();
 
         final int rUnit = q.rowCount();
         q.row(t("Einheit: ", "Unit: ") + (WeatherStore.isFahrenheit(this) ? "°F" : "°C"), Ui.TEXT, true, new Runnable() { public void run() {
@@ -561,30 +632,38 @@ public class MainActivity extends Page {
 
         if (WeatherStore.configured(this)) {
             q.row(t("Wetter jetzt aktualisieren", "Refresh weather now"), Ui.TEXT, false, new Runnable() { public void run() {
-                Toast.makeText(MainActivity.this, t("Lade Wetter…", "Loading weather…"), Toast.LENGTH_SHORT).show();
-                WeatherStore.refresh(MainActivity.this, true, new WeatherStore.Done() {
+                fetchWeatherWithToast(t("Lade Wetter…", "Loading weather…"), t("Aktualisiert: ", "Updated: "));
+            }});
+        }
+
+        primaryBtn.setOnClickListener(new View.OnClickListener() { public void onClick(View v) {
+            if (autoMode[0]) {
+                q.close();
+                if (WeatherStore.hasLocationPermission(MainActivity.this)) {
+                    WeatherStore.setUseDeviceLocation(MainActivity.this, true);
+                    fetchWeatherWithToast(t("Suche Standort & Wetter…", "Fetching location & weather…"), t("Wetter geladen: ", "Weather loaded: "));
+                } else {
+                    requestPermissions(new String[]{ WeatherStore.PERM_LOCATION }, REQ_LOCATION);
+                }
+            } else {
+                String city = inpCity.getText().toString().trim();
+                if (city.length() == 0) {
+                    Toast.makeText(MainActivity.this, t("Bitte einen Ort eingeben", "Please enter a city"), Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                q.close();
+                Toast.makeText(MainActivity.this, t("Suche Ort…", "Looking up city…"), Toast.LENGTH_SHORT).show();
+                WeatherStore.searchAndSave(MainActivity.this, city, new WeatherStore.Done() {
                     @Override public void result(boolean ok, String msg) {
                         phone.refreshEnv();
                         phone.restyle();
                         fillSceneExtras();
-                        Toast.makeText(MainActivity.this, ok ? (t("Aktualisiert: ", "Updated: ") + WeatherStore.summary(MainActivity.this)) : msg, Toast.LENGTH_SHORT).show();
+                        Toast.makeText(MainActivity.this, ok ? (t("Wetter geladen: ", "Weather loaded: ") + WeatherStore.summary(MainActivity.this)) : msg, Toast.LENGTH_LONG).show();
                     }
                 });
-            }});
-        }
-
-        q.button(t("Ort speichern & laden", "Save & load weather"), true, new Runnable() { public void run() {
-            String city = inpCity.getText().toString().trim();
-            Toast.makeText(MainActivity.this, t("Suche Ort…", "Looking up city…"), Toast.LENGTH_SHORT).show();
-            WeatherStore.searchAndSave(MainActivity.this, city, new WeatherStore.Done() {
-                @Override public void result(boolean ok, String msg) {
-                    phone.refreshEnv();
-                    phone.restyle();
-                    fillSceneExtras();
-                    Toast.makeText(MainActivity.this, ok ? (t("Wetter geladen: ", "Weather loaded: ") + WeatherStore.summary(MainActivity.this)) : msg, Toast.LENGTH_LONG).show();
-                }
-            });
+            }
         }});
+        q.add(primaryBtn, 16);
         ask(q.button(t("Abbrechen", "Cancel"), false, null));
     }
 
@@ -848,13 +927,14 @@ public class MainActivity extends Page {
             card.setBackground(Ui.plate(Ui.TILE, dp(20)));
             card.setPadding(dp(16), dp(14), dp(16), dp(16));
             card.addView(Ui.label(this, t("Wetter-Szene", "Weather scene"), 17, Ui.TEXT, Fonts.title(this)));
+            String srcTag = WeatherStore.autoActive(this) ? t(" · Auto-Standort", " · Auto") : t(" · Manuell", " · Manual");
             String stTxt = WeatherStore.hasFreshData(this)
-                    ? (WeatherStore.summary(this) + " (" + (WeatherStore.isFahrenheit(this) ? "°F" : "°C") + ")")
-                    : t("Noch kein Ort festgelegt – tippe unten, um deinen Ort einzutragen.", "No city set yet — tap below to enter your city.");
+                    ? (WeatherStore.summary(this) + " (" + (WeatherStore.isFahrenheit(this) ? "°F" : "°C") + ")" + srcTag)
+                    : t("Noch kein Ort oder Standort festgelegt – tippe unten.", "No city or location set yet — tap below.");
             TextView sub = Ui.label(this, stTxt, 13, Ui.GRAY, Fonts.plain(this));
             sub.setPadding(0, dp(4), 0, dp(12));
             card.addView(sub);
-            card.addView(Ui.pill(this, t("Wetter-Ort & Einheit einstellen", "Set weather city & unit"), true, new Runnable() { public void run() { openWeatherSheet(); }}),
+            card.addView(Ui.pill(this, t("Wetter & Standort einstellen", "Weather & location settings"), true, new Runnable() { public void run() { openWeatherSheet(); }}),
                     new LinearLayout.LayoutParams(-1, -2));
             sceneExtras.addView(card, new LinearLayout.LayoutParams(-1, -2));
         } else {
@@ -1231,7 +1311,7 @@ public class MainActivity extends Page {
         }
         if (s.webUrl()) q.row(t("Adresse & Optionen bearbeiten", "Edit URL & options"), Ui.TEXT, false, new Runnable() { public void run() { openWebEditor(s); }});
         if (Scene.ID_COUNTDOWN.equals(s.id)) q.row(t("Countdown-Termine bearbeiten", "Edit countdown events"), Ui.TEXT, false, new Runnable() { public void run() { openCountdownsSheet(); }});
-        if (Scene.ID_WEATHER.equals(s.id)) q.row(t("Wetter-Ort & Einheit einstellen", "Set weather city & unit"), Ui.TEXT, false, new Runnable() { public void run() { openWeatherSheet(); }});
+        if (Scene.ID_WEATHER.equals(s.id)) q.row(t("Wetter & Standort einstellen", "Weather & location settings"), Ui.TEXT, false, new Runnable() { public void run() { openWeatherSheet(); }});
         q.row(t("Uhr dafür anpassen", "Customize its clock"), Ui.TEXT, false, new Runnable() { public void run() { openClock(s); }});
         if (!s.folder) {
             q.row(s.builtin() ? t("Ausblenden", "Hide") : t("Entfernen", "Remove"), Ui.RED, false, new Runnable() { public void run() { askRemove(s); }});
@@ -1375,6 +1455,30 @@ public class MainActivity extends Page {
                 .putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"video/*", "image/*", "text/html"}).putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
         try { startActivityForResult(i, PICK); }
         catch (ActivityNotFoundException e) { Toast.makeText(this, t("Keine Dateiauswahl gefunden", "No file picker found"), Toast.LENGTH_LONG).show(); }
+    }
+
+    @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_LOCATION) {
+            boolean granted = grantResults != null && grantResults.length > 0
+                    && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+            if (granted) {
+                WeatherStore.setUseDeviceLocation(this, true);
+                fetchWeatherWithToast(
+                        t("Standort freigegeben – lade Wetter…", "Location granted — loading weather…"),
+                        t("Wetter geladen: ", "Weather loaded: ")
+                );
+            } else {
+                boolean permDenied = false;
+                try { permDenied = !shouldShowRequestPermissionRationale(WeatherStore.PERM_LOCATION); } catch (Throwable ignored) {}
+                String msg = permDenied
+                        ? t("Standort-Freigabe deaktiviert – aktiviere sie in den App-Einstellungen oder nutze „Manuell“.",
+                            "Location access denied — enable it in App Info or use Manual city.")
+                        : t("Kein Standort erlaubt – du kannst jederzeit einen Ort manuell eintragen.",
+                            "Location not granted — you can enter a city manually anytime.");
+                Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
+            }
+        }
     }
 
     @Override protected void onActivityResult(int q, int r, Intent d) {
