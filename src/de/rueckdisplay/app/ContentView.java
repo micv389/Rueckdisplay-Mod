@@ -46,6 +46,10 @@ final class ContentView extends ViewGroup implements TextureView.SurfaceTextureL
     private Backdrop backdrop;
     private Overlay cards;
     private TextView note;
+    private TextView chargeBadge;
+    private final Runnable hideChargeBadge = new Runnable() { public void run() {
+        if (chargeBadge != null) chargeBadge.setVisibility(GONE);
+    }};
     private int frames, crashes;
     private long crashedAt = -100000;
     private final Runnable autoReload = new Runnable() { public void run() {
@@ -194,7 +198,33 @@ final class ContentView extends ViewGroup implements TextureView.SurfaceTextureL
     }
 
     void showCharge(int pct, int watts) {
-        if (clock != null) clock.showCharge(pct, watts);
+        if (clock != null) {
+            clock.showCharge(pct, watts);
+            return;
+        }
+        if (pct < 0) return;
+        if (chargeBadge == null) {
+            chargeBadge = new TextView(getContext());
+            chargeBadge.setTextColor(Color.WHITE);
+            chargeBadge.setTextSize(15f);
+            chargeBadge.setPadding(24, 12, 24, 12);
+            android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+            bg.setColor(0xDD0B2418);
+            bg.setStroke(3, Ui.GREEN);
+            bg.setCornerRadius(999f);
+            chargeBadge.setBackground(bg);
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+                    android.view.Gravity.CENTER);
+            stage.addView(chargeBadge, lp);
+        }
+        String txt = "⚡ " + pct + "% · " + (watts >= 18 ? (watts + "W " + Lang.of("Schnellladen", "Fast charge"))
+                : (watts > 0 ? (watts + "W " + Lang.of("Lädt", "Charging")) : Lang.of("Lädt", "Charging")));
+        chargeBadge.setText(txt);
+        chargeBadge.setVisibility(VISIBLE);
+        chargeBadge.bringToFront();
+        App.MAIN.removeCallbacks(hideChargeBadge);
+        App.MAIN.postDelayed(hideChargeBadge, 5000L);
     }
 
     private void applyLocalSceneEnv(WebView v) {
