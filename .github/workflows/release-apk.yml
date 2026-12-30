@@ -32,14 +32,17 @@ jobs:
             apksigner \
             zip
 
-      - name: Locate android.jar & aapt2
+      - name: Locate android.jar & SDK aapt2
         id: sdk
         run: |
-          AAPT2_BIN="$(command -v aapt2 || find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" "${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}/build-tools" -name aapt2 2>/dev/null | sort -V | tail -n 1 || true)"
-          if [ -n "$AAPT2_BIN" ]; then
+          # Immer zuerst das moderne Android-SDK aapt2 suchen (Ubuntu /usr/bin/aapt2 ist zu alt fuer android-35)
+          SDK_AAPT2="$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" "${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}/build-tools" /usr/local/lib/android/sdk/build-tools -name aapt2 2>/dev/null | sort -V | tail -n 1 || true)"
+          if [ -n "$SDK_AAPT2" ] && [ -x "$SDK_AAPT2" ]; then
+            AAPT2_BIN="$SDK_AAPT2"
             API_ORDER="35 34 33 36 32 31 30 29 23"
           else
-            API_ORDER="33 34 32 31 30 29 23"
+            AAPT2_BIN="$(command -v aapt2 || true)"
+            API_ORDER="33 32 31 30 29 23"
           fi
           JAR=""
           for base in "${ANDROID_HOME:-/usr/local/lib/android/sdk}" "${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}" /usr/lib/android-sdk; do
