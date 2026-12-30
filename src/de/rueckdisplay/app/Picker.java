@@ -47,7 +47,7 @@ final class Picker extends FrameLayout {
             Card v = new Card(c, pictures[i] = new ImageView(c), s.title(), Math.round(card * .09f), h * .06f, true);
             v.select(sel);
             v.setOnClickListener(new OnClickListener() { public void onClick(View x) { listener.picked(s); }});
-            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(card, card * 596 / 976);
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(card, RearDevice.aspectHeight(c, card));
             if (i > 0) p.leftMargin = gap;
             row.addView(v, p);
         }
