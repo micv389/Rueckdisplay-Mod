@@ -23,7 +23,25 @@ export KEY_PASS KEY_PASSWORD KEY_ALIAS
 rm -rf out gen && mkdir -p out/classes out/stubs gen
 APK=Rueckdisplay.apk
 if [ "$1" = musik ]; then APK=Rueckdisplay_Musik.apk; cp AndroidManifest.xml out/; else sed '/<!-- Musik/,/<!-- \/Musik -->/d' AndroidManifest.xml > out/AndroidManifest.xml; fi
-aapt package -f -m -J gen -M out/AndroidManifest.xml -S res -A assets -I "$J" -0 arsc -F out/base.apk
+APP_ID="${APP_ID:-de.micv.rueckdisplay}"
+AAPT2_BIN="${AAPT2_BIN:-$(command -v aapt2 || find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" "${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}/build-tools" -name aapt2 2>/dev/null | sort -V | tail -n 1 || true)}"
+if [ -n "$AAPT2_BIN" ] && [ -x "$AAPT2_BIN" ]; then
+  echo "Nutze aapt2: $AAPT2_BIN (Paket: $APP_ID)"
+  "$AAPT2_BIN" compile --dir res -o out/res.zip
+  "$AAPT2_BIN" link -o out/base.apk \
+    -I "$J" \
+    --manifest out/AndroidManifest.xml \
+    --rename-manifest-package "$APP_ID" \
+    --custom-package de.rueckdisplay.app \
+    -A assets \
+    -R out/res.zip \
+    --java gen \
+    --auto-add-overlay
+else
+  echo "Nutze Legacy-aapt (Paket: $APP_ID)"
+  aapt package -f -m -J gen --rename-manifest-package "$APP_ID" -M out/AndroidManifest.xml -S res -A assets -I "$J" -0 arsc -F out/base.apk
+fi
+cp out/base.apk out/base-res.apk
 javac -nowarn -encoding UTF-8 -source 8 -target 8 -bootclasspath "$J" -d out/stubs $(find stubs -name '*.java')
 javac -nowarn -encoding UTF-8 -source 8 -target 8 -bootclasspath "$J" -cp out/stubs -d out/classes $(find src gen -name '*.java')
 if command -v dalvik-exchange >/dev/null 2>&1; then
