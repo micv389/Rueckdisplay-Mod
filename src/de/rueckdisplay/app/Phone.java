@@ -116,6 +116,7 @@ final class Phone extends ViewGroup {
     void rest() { playing = false; halt(); }
     /** Die Uhr sieht jetzt anders aus. */
     void restyle() { if (still != null) still.restyle(); if (live != null) live.restyle(); }
+    void refreshEnv() { if (live != null) live.refreshEnv(); }
     /** Nur ihre Farbe, zum Ausprobieren. */
     void ink(int color) { if (still != null) still.ink(color); }
     void close() {
