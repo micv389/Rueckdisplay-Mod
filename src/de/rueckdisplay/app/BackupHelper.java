@@ -17,7 +17,7 @@ final class BackupHelper {
         "clock", "look", "ink", "size", "date", "pos", "anchor", "seconds", "battery", "weather", "looks",
         "webs", "hidden_scenes",
         "countdown_events", "countdown_custom",
-        "weather_city", "weather_label", "weather_lat", "weather_lon", "weather_unit",
+        "weather_auto", "weather_city", "weather_label", "weather_lat", "weather_lon", "weather_unit",
         "g_left", "g_right", "g_up", "g_down",
         "quiet_on", "quiet_start", "quiet_end", "low_batt", "charge_overlay"
     ));
