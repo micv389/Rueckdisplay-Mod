@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Wetter</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="uhr" content="aus">
+<style>
+  :root {
+    --bd-cutout-pct: 31.3%;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: #0b162c; color: #f8fafc;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    user-select: none; -webkit-user-select: none;
+  }
+  canvas {
+    position: fixed; inset: 0; width: 100%; height: 100%;
+    display: block; pointer-events: none;
+  }
+  .safe {
+    position: fixed; top: 0; right: 0; bottom: 0;
+    left: var(--bd-cutout-pct, 31.3%);
+    padding: clamp(6px, 5.2vh, 20px) clamp(8px, 3.4vw, 22px) clamp(6px, 4.8vh, 18px) clamp(6px, 2.2vw, 14px);
+    display: flex; flex-direction: column; justify-content: space-between;
+    gap: clamp(3px, 2vh, 10px); overflow: hidden;
+  }
+  .top {
+    display: flex; justify-content: space-between; align-items: center; gap: 6px;
+  }
+  .city {
+    font-size: clamp(11px, min(7.4vh, 4.2vw), 24px);
+    font-weight: 800; letter-spacing: -0.02em;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    text-shadow: 0 2px 10px rgba(0,0,0,0.45);
+  }
+  .pill {
+    flex-shrink: 0;
+    font-size: clamp(9px, min(5.4vh, 2.9vw), 16px);
+    font-weight: 750; font-variant-numeric: tabular-nums;
+    padding: clamp(3px, 1.4vh, 6px) clamp(7px, 2.2vw, 12px);
+    border-radius: 999px;
+    background: rgba(15, 23, 42, 0.42);
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    color: rgba(255, 255, 255, 0.94);
+  }
+  .mid {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: clamp(6px, 2vw, 14px); flex: 1 1 auto; min-height: 0;
+  }
+  .temp {
+    font-size: clamp(24px, min(26vh, 13.5vw), 78px);
+    font-weight: 900; line-height: 0.95; letter-spacing: -0.04em;
+    font-variant-numeric: tabular-nums;
+    text-shadow: 0 4px 18px rgba(0,0,0,0.4);
+  }
+  .cond-wrap {
+    text-align: right; min-width: 0; flex: 1;
+    display: flex; flex-direction: column; align-items: flex-end; gap: clamp(2px, 1.4vh, 5px);
+  }
+  .icon-cond {
+    display: flex; align-items: center; justify-content: flex-end; gap: 5px;
+    font-size: clamp(10px, min(6.6vh, 3.6vw), 20px);
+    font-weight: 750; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .hi-lo {
+    font-size: clamp(9px, min(5.2vh, 2.8vw), 15px);
+    font-weight: 650; color: rgba(226, 232, 240, 0.88);
+    font-variant-numeric: tabular-nums;
+  }
+  .hourly {
+    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: clamp(4px, 1.3vw, 8px); width: 100%; flex-shrink: 0;
+  }
+  .hcard {
+    background: rgba(15, 23, 42, 0.42);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: clamp(7px, 3.6vh, 13px);
+    padding: clamp(3px, 1.8vh, 8px) clamp(2px, 0.6vw, 4px);
+    text-align: center;
+    display: flex; flex-direction: column; align-items: center; gap: clamp(1px, 0.8vh, 3px);
+  }
+  .ht { font-size: clamp(7px, min(3.8vh, 2.1vw), 12px); color: rgba(226,232,240,0.8); font-variant-numeric: tabular-nums; }
+  .hi { font-size: clamp(9px, min(5.2vh, 2.8vw), 16px); line-height: 1.1; }
+  .hv { font-size: clamp(9px, min(5.2vh, 2.8vw), 15px); font-weight: 800; font-variant-numeric: tabular-nums; }
+  .empty-hint {
+    font-size: clamp(8.5px, min(4.6vh, 2.5vw), 13px);
+    color: rgba(226, 232, 240, 0.82);
+    text-align: center;
+  }
+</style>
+</head>
+<body>
+<canvas id="sky"></canvas>
+<div class="safe">
+  <div class="top">
+    <div class="city" id="city">Wetter</div>
+    <div class="pill" id="clk">--:--</div>
+  </div>
+  <div class="mid">
+    <div class="temp" id="temp">--°</div>
+    <div class="cond-wrap">
+      <div class="icon-cond"><span id="ico">⛅</span><span id="cond">--</span></div>
+      <div class="hi-lo" id="hilo"></div>
+    </div>
+  </div>
+  <div class="hourly" id="hourly"></div>
+</div>
+<script>
+let uiLang = (navigator.language || 'de').toLowerCase().startsWith('en') ? 'en' : 'de';
+let wData = null;
+
+function pad(n) { return String(Math.max(0, Math.floor(n))).padStart(2, '0'); }
+function iconFor(code, isDay) {
+  if (code === 0) return isDay ? '☀️' : '🌙';
+  if (code === 1 || code === 2) return isDay ? '⛅' : '☁️';
+  if (code === 3) return '☁️';
+  if (code === 45 || code === 48) return '🌫️';
+  if ((code >= 51 && code <= 67) || (code >= 80 && code <= 82)) return '🌧️';
+  if ((code >= 71 && code <= 77) || code === 85 || code === 86) return '❄️';
+  if (code >= 95) return '⛈️';
+  return '⛅';
+}
+function skyTheme(code, isDay) {
+  if (!isDay) return ['#071024', '#162447', 'stars'];
+  if (code >= 95) return ['#1e293b', '#334155', 'rain'];
+  if ((code >= 51 && code <= 67) || (code >= 80 && code <= 82)) return ['#1e3a5f', '#3b5978', 'rain'];
+  if ((code >= 71 && code <= 77) || code === 85 || code === 86) return ['#294366', '#56789c', 'snow'];
+  if (code === 3 || code === 45 || code === 48) return ['#334e68', '#526f8a', 'clouds'];
+  return ['#1256a6', '#3896e8', 'sun'];
+}
+
+function render() {
+  const now = new Date();
+  document.getElementById('clk').textContent = pad(now.getHours()) + ':' + pad(now.getMinutes());
+  const isEn = uiLang === 'en';
+  const hBox = document.getElementById('hourly');
+
+  if (!wData || !wData.hasData) {
+    document.getElementById('city').textContent = (wData && wData.city) ? wData.city : (isEn ? 'Weather' : 'Wetter');
+    document.getElementById('temp').textContent = '--°';
+    document.getElementById('ico').textContent = '⛅';
+    document.getElementById('cond').textContent = isEn ? 'No city set' : 'Kein Ort gesetzt';
+    document.getElementById('hilo').textContent = '';
+    hBox.style.display = 'block';
+    hBox.innerHTML = '<div class="empty-hint">' + (isEn ? 'Set your city under Settings → Weather' : 'Ort unter Einstellungen → Wetter festlegen') + '</div>';
+    return;
+  }
+
+  const u = wData.unit === 'F' ? '°F' : '°';
+  document.getElementById('city').textContent = wData.city || (isEn ? 'Weather' : 'Wetter');
+  document.getElementById('temp').textContent = Math.round(wData.temp) + '°';
+  document.getElementById('ico').textContent = iconFor(wData.code, wData.isDay);
+  document.getElementById('cond').textContent = wData.desc || '';
+  if (typeof wData.max === 'number' && typeof wData.min === 'number') {
+    document.getElementById('hilo').textContent = Math.round(wData.max) + u + ' / ' + Math.round(wData.min) + u;
+  } else {
+    document.getElementById('hilo').textContent = '';
+  }
+
+  if (Array.isArray(wData.hourly) && wData.hourly.length) {
+    hBox.style.display = 'grid';
+    hBox.innerHTML = wData.hourly.slice(0, 4).map(it =>
+      '<div class="hcard"><div class="ht">' + (it.t || '') + '</div><div class="hi">' + iconFor(it.c, it.d !== false) + '</div><div class="hv">' + Math.round(it.v) + '°</div></div>'
+    ).join('');
+  } else {
+    hBox.style.display = 'none';
+  }
+}
+
+window.__bdApplyEnv = function(env) {
+  if (!env) return;
+  if (env.cutoutPct) document.documentElement.style.setProperty('--bd-cutout-pct', env.cutoutPct);
+  if (env.lang === 'de' || env.lang === 'en') uiLang = env.lang;
+  if (env.weather) wData = env.weather;
+  render();
+};
+
+render();
+setInterval(render, 15000);
+
+const c = document.getElementById('sky'), x = c.getContext('2d');
+let W = 0, H = 0, dpr = 1, drops = [];
+function resize() {
+  dpr = Math.min(window.devicePixelRatio || 1, 3);
+  W = Math.max(1, window.innerWidth || 320);
+  H = Math.max(1, window.innerHeight || 200);
+  c.width = Math.round(W * dpr); c.height = Math.round(H * dpr);
+  x.setTransform(dpr, 0, 0, dpr, 0, 0);
+  drops = Array.from({ length: 36 }, () => ({
+    x: Math.random() * W, y: Math.random() * H,
+    r: 0.9 + Math.random() * 1.8, v: 0.4 + Math.random() * 1.6, a: 0.25 + Math.random() * 0.55
+  }));
+}
+resize();
+addEventListener('resize', resize);
+
+let tick = 0;
+function anim() {
+  tick += 0.012;
+  const code = wData && wData.hasData ? wData.code : 2;
+  const isDay = wData && wData.hasData ? !!wData.isDay : (new Date().getHours() >= 6 && new Date().getHours() < 20);
+  const th = skyTheme(code, isDay);
+  const g = x.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, th[0]); g.addColorStop(1, th[1]);
+  x.fillStyle = g; x.fillRect(0, 0, W, H);
+
+  if (th[2] === 'sun') {
+    const sg = x.createRadialGradient(W * 0.85, H * 0.16, 4, W * 0.85, H * 0.16, Math.max(W, H) * 0.46);
+    sg.addColorStop(0, 'rgba(254, 240, 138, 0.55)'); sg.addColorStop(1, 'transparent');
+    x.fillStyle = sg; x.fillRect(0, 0, W, H);
+  }
+  for (const p of drops) {
+    if (th[2] === 'rain') {
+      p.y += p.v * 2.2; p.x -= 0.4;
+      if (p.y > H) { p.y = -6; p.x = Math.random() * W; }
+      x.strokeStyle = 'rgba(186, 230, 253, ' + (p.a * 0.55).toFixed(2) + ')';
+      x.lineWidth = 1.1; x.beginPath(); x.moveTo(p.x, p.y); x.lineTo(p.x - 1.5, p.y + 7); x.stroke();
+    } else if (th[2] === 'snow') {
+      p.y += p.v * 0.6; p.x += Math.sin(tick + p.r * 5) * 0.35;
+      if (p.y > H) { p.y = -4; p.x = Math.random() * W; }
+      x.fillStyle = 'rgba(255,255,255,' + p.a.toFixed(2) + ')';
+      x.beginPath(); x.arc(p.x, p.y, p.r * 1.1, 0, Math.PI * 2); x.fill();
+    } else if (th[2] === 'stars') {
+      const tw = p.a * (0.65 + 0.35 * Math.sin(tick * 2.2 + p.x));
+      x.fillStyle = 'rgba(255,255,255,' + tw.toFixed(2) + ')';
+      x.beginPath(); x.arc(p.x, p.y, p.r * 0.85, 0, Math.PI * 2); x.fill();
+    } else {
+      p.x += p.v * 0.12; if (p.x > W + 40) p.x = -40;
+      x.fillStyle = 'rgba(255,255,255,0.06)';
+      x.beginPath(); x.arc(p.x, p.y * 0.65, 18 + p.r * 12, 0, Math.PI * 2); x.fill();
+    }
+  }
+  requestAnimationFrame(anim);
+}
+anim();
+</script>
+</body>
+</html>
