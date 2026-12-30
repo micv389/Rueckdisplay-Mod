@@ -1,6 +1,12 @@
 package de.rueckdisplay.app;
 
+import android.app.DatePickerDialog;
+import android.app.TimePickerDialog;
 import android.content.ActivityNotFoundException;
+import android.widget.DatePicker;
+import android.widget.TimePicker;
+import java.util.Calendar;
+import java.util.Locale;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.ComponentName;
@@ -34,8 +40,8 @@ import java.util.Map;
  */
 public class MainActivity extends Page {
     private static final int PICK = 7, FOLDER = 8;
-    static final String VERSION = "1.30";
-    private static final List<String> LOOKS = Arrays.asList("fill", "cut", "player", "rot", "file", "web");
+    static final String VERSION = "1.31";
+    private static final List<String> LOOKS = Arrays.asList("fill", "cut", "player", "rot", "file", "web", "countdown", "weather");
     private static final int[] WEB_SCALES = {0, 50, 60, 70, 85, 100};
     private static final int[] WEB_RELOADS = {0, 15, 30, 60, 300};
     private static final String[] WEB_CLOCKS = {"aus", "oben", "unten"};
@@ -47,7 +53,7 @@ public class MainActivity extends Page {
     private FrameLayout gearBtn;
     private Choice filterChoice;
     private int filterMode = 0; // 0 = Alle, 1 = Web & Eigene, 2 = Animationen
-    private LinearLayout setup, updateBanner, quickBar, gallery;
+    private LinearLayout setup, updateBanner, quickBar, gallery, sceneExtras;
     private UpdateCheck.State updateState;
     private TextView name, state, start, stop, busy, quickFolderBtn;
     private FrameLayout clock;
@@ -85,6 +91,10 @@ public class MainActivity extends Page {
         text(t("Tippe auf × zum Entfernen/Ausblenden · Lang drücken für Uhr & Bearbeiten.",
                "Tap × to remove/hide · Long press for clock & edit."));
 
+        sceneExtras = add(new LinearLayout(this), 12);
+        sceneExtras.setOrientation(LinearLayout.VERTICAL);
+        sceneExtras.setVisibility(View.GONE);
+
         head(t("Uhr und Datum", "Clock and date"));
         clock = add(new FrameLayout(this), 14);
 
@@ -103,6 +113,7 @@ public class MainActivity extends Page {
         if (b == null) {
             Display r = App.rear(this);
             App.log("App-Version " + VERSION + " · Fork von Dustnator/rueckdisplay");
+            App.log("Gerät: " + RearDevice.modelName() + " · " + RearDevice.widthPx(this) + "x" + RearDevice.heightPx(this) + " · Cutout " + RearDevice.cutoutCssPercent(this));
             App.log(r == null ? "Kein Rückdisplay gefunden" : "Rückdisplay: " + App.describe(r));
         }
     }
@@ -295,20 +306,26 @@ public class MainActivity extends Page {
     private void openSettingsMenu() {
         List<Scene> hid = Scene.hiddenBuiltins(this);
         UpdateCheck.State st = updateState != null ? updateState : UpdateCheck.state(this);
-        Sheet q = new Sheet(this, t("Einstellungen", "Settings"), "Rückdisplay-Mod · micv389 · v" + VERSION);
+        String sub = "Rückdisplay-Mod · v" + VERSION + " · " + RearDevice.modelName()
+                + " (" + RearDevice.widthPx(this) + "×" + RearDevice.heightPx(this) + ")";
+        Sheet q = new Sheet(this, t("Einstellungen", "Settings"), sub);
         String updLabel = st.hasNewer() && st.release != null
                 ? t("Update verfügbar: ", "Update available: ") + UpdateCheck.displayTag(st.release.tag) + "  ›"
                 : t("Nach Updates suchen", "Check for updates") + "  ›";
         q.row(updLabel, st.hasNewer() ? Ui.GREEN : Ui.TEXT, false, new Runnable() { public void run() { openUpdateSheet(false); }});
-        q.row(t("Anzeige & Verhalten", "Display & behavior") + "  ›", Ui.TEXT, false, new Runnable() { public void run() { openDisplaySettings(); }});
+        q.row(t("Anzeige, Ruhezeit & Akku", "Display, quiet hours & battery") + "  ›", Ui.TEXT, false, new Runnable() { public void run() { openDisplaySettings(); }});
+        q.row(t("Gesten hinten anpassen", "Configure rear gestures") + "  ›", Ui.TEXT, false, new Runnable() { public void run() { openGesturesSheet(); }});
+        String wSub = WeatherStore.configured(this) ? (" (" + WeatherStore.cityLabel(this) + ")") : "";
+        q.row(t("Wetter & Ort", "Weather & city") + wSub + "  ›", Ui.TEXT, false, new Runnable() { public void run() { openWeatherSheet(); }});
+        q.row(t("Countdown-Termine", "Countdown events") + " (" + CountdownStore.list(this).size() + ")  ›", Ui.TEXT, false, new Runnable() { public void run() { openCountdownsSheet(); }});
         if (Inbox.built(this)) {
             q.row(t("Musik & Hinweise", "Music & notices") + "  ›", Ui.TEXT, false, new Runnable() { public void run() { openMusicSettings(); }});
         }
         if (!hid.isEmpty()) {
             q.row(t("Ausgeblendete Szenen (", "Hidden scenes (") + hid.size() + ")  ›", Ui.TEXT, false, new Runnable() { public void run() { openHiddenScenes(); }});
         }
+        q.row(t("Backup exportieren / importieren", "Export / import backup (JSON)") + "  ›", Ui.TEXT, false, new Runnable() { public void run() { openBackupSheet(); }});
         q.row(t("Sprache: ", "Language: ") + (Lang.german() ? "Deutsch  ›" : "English  ›"), Ui.TEXT, false, new Runnable() { public void run() { speak(!Lang.german()); }});
-        q.row(t("Gesten hinten", "Rear gestures") + "  ›", Ui.TEXT, false, new Runnable() { public void run() { openGesturesSheet(); }});
         q.row(t("Protokoll & Diagnose", "Log & diagnostics") + "  ›", Ui.TEXT, false, new Runnable() { public void run() { openLogSheet(); }});
         ask(q.button(t("Schließen", "Close"), false, null));
     }
@@ -379,7 +396,53 @@ public class MainActivity extends Page {
             changed("rot");
         }});
         rotRef[0].setText(App.rotation(this) + "°  ›");
-        q.add(l, 16);
+        check(l, t("Lade-Anzeige beim Anstecken", "Charging pill when plugged in"), t("Zeigt kurz Akkustand & Ladeleistung (Watt)", "Briefly shows battery level & wattage"), "charge_overlay", true);
+        q.add(l, 14);
+
+        LinearLayout qTile = sheetTile();
+        check(qTile, t("Ruhezeit (AOD nachts aus)", "Quiet hours (AOD off at night)"), t("Blendet die gedimmte Uhr im Zeitraum komplett aus", "Keeps dimmed rear screen completely black during quiet hours"), "quiet_on", false);
+        final TextView[] qStartRef = new TextView[1];
+        qStartRef[0] = row(qTile, t("Ruhezeit Beginn", "Quiet hours start"), null, new Runnable() { public void run() {
+            int cur = App.quietStartMin(MainActivity.this);
+            new TimePickerDialog(MainActivity.this, new TimePickerDialog.OnTimeSetListener() {
+                @Override public void onTimeSet(TimePicker view, int h, int m) {
+                    int v = h * 60 + m;
+                    App.prefs(MainActivity.this).edit().putInt("quiet_start", v).apply();
+                    if (qStartRef[0] != null) qStartRef[0].setText(RearDevice.formatMinutes(v) + "  ›");
+                    changed("quiet");
+                }
+            }, cur / 60, cur % 60, true).show();
+        }});
+        qStartRef[0].setText(RearDevice.formatMinutes(App.quietStartMin(this)) + "  ›");
+
+        final TextView[] qEndRef = new TextView[1];
+        qEndRef[0] = row(qTile, t("Ruhezeit Ende", "Quiet hours end"), null, new Runnable() { public void run() {
+            int cur = App.quietEndMin(MainActivity.this);
+            new TimePickerDialog(MainActivity.this, new TimePickerDialog.OnTimeSetListener() {
+                @Override public void onTimeSet(TimePicker view, int h, int m) {
+                    int v = h * 60 + m;
+                    App.prefs(MainActivity.this).edit().putInt("quiet_end", v).apply();
+                    if (qEndRef[0] != null) qEndRef[0].setText(RearDevice.formatMinutes(v) + "  ›");
+                    changed("quiet");
+                }
+            }, cur / 60, cur % 60, true).show();
+        }});
+        qEndRef[0].setText(RearDevice.formatMinutes(App.quietEndMin(this)) + "  ›");
+
+        final int[] lowLimits = {0, 10, 15, 20, 25};
+        final TextView[] lowRef = new TextView[1];
+        lowRef[0] = row(qTile, t("Akku-Untergrenze (AOD aus)", "Low-battery AOD cutoff"), t("Schaltet gedimmte Uhr unter dem Limit ab", "Turns off dimmed clock below threshold"), new Runnable() { public void run() {
+            int cur = App.lowBattLimit(MainActivity.this);
+            int idx = findIdx(lowLimits, cur, 0);
+            int next = lowLimits[(idx + 1) % lowLimits.length];
+            App.prefs(MainActivity.this).edit().putInt("low_batt", next).apply();
+            if (lowRef[0] != null) lowRef[0].setText((next <= 0 ? t("Aus", "Off") : (next + " %")) + "  ›");
+            changed("low_batt");
+        }});
+        int curLow = App.lowBattLimit(this);
+        lowRef[0].setText((curLow <= 0 ? t("Aus", "Off") : (curLow + " %")) + "  ›");
+        q.add(qTile, 12);
+
         ask(q.button(t("Fertig", "Done"), true, null));
     }
 
@@ -426,21 +489,410 @@ public class MainActivity extends Page {
         ask(q.button(t("Schließen", "Close"), false, null));
     }
 
+    private static final String[] GESTURE_CHOICES = {
+        App.G_CAMERA, App.G_NEXT, App.G_PREV, App.G_PICKER, App.G_SLEEP, App.G_XIAOMI, App.G_NONE
+    };
+
+    private String gestureName(String act) {
+        if (App.G_CAMERA.equals(act)) return t("Kamera öffnen", "Open camera");
+        if (App.G_NEXT.equals(act)) return t("Nächste Szene", "Next scene");
+        if (App.G_PREV.equals(act)) return t("Vorherige Szene", "Previous scene");
+        if (App.G_PICKER.equals(act)) return t("Screen-Wechsler", "Scene switcher");
+        if (App.G_SLEEP.equals(act)) return t("Display abdunkeln (AOD)", "Dim display (AOD)");
+        if (App.G_XIAOMI.equals(act)) return t("Xiaomi-Anzeige", "Xiaomi's screen");
+        return t("Aus", "Off");
+    }
+
     private void openGesturesSheet() {
         Sheet q = new Sheet(this, t("Gesten hinten", "Rear gestures"),
-                t("Dein Hauptscreen kommt zurück, sobald das Rückdisplay dunkel wird. Ist es dunkel, tippe zuerst doppelt darauf.",
-                  "Your scene comes back as soon as the rear display goes dark. If it is dark, double tap it first."));
+                t("Tippe auf eine Wischrichtung, um die Aktion zu ändern. Langes Drücken (0,4 s) öffnet immer den Screen-Wechsler.",
+                  "Tap a swipe direction to change its action. Long press (0.4s) always opens the scene switcher."));
         LinearLayout l = sheetTile();
-        gesture(l, t("Lange drücken", "Long press"), t("Hauptscreen wählen", "Choose a scene"));
-        gesture(l, t("Tippen", "Tap"), t("Animation reagiert", "Animation reacts"));
-        gesture(l, t("Doppelt tippen", "Double tap"), t("Display aus oder an", "Display off or on"));
-        gesture(l, t("Seitlich wischen", "Swipe sideways"), t("Kamera", "Camera"));
-        gesture(l, t("Nach oben wischen", "Swipe up"), App.lockXiaomi(this) ? t("Gesperrt (über Mitteilung erreichbar)", "Blocked (available in notification)") : t("Xiaomi-Anzeige", "Xiaomi's screen"));
-        if (Inbox.built(this)) gesture(l, t("Musikkarte antippen", "Tap the music card"), t("Große Steuerung", "Large controls"));
-        q.add(l, 16);
-        ask(q.button(t("Schließen", "Close"), true, null));
+        gestureRow(l, t("Nach rechts wischen", "Swipe right"), "g_right", App.gestureRight(this));
+        gestureRow(l, t("Nach links wischen", "Swipe left"), "g_left", App.gestureLeft(this));
+        gestureRow(l, t("Nach oben wischen", "Swipe up"), "g_up", App.gestureUp(this));
+        gestureRow(l, t("Nach unten wischen", "Swipe down"), "g_down", App.gestureDown(this));
+        q.add(l, 14);
+        LinearLayout info = sheetTile();
+        gesture(info, t("Lange drücken (0,4 s)", "Long press (0.4s)"), t("Screen-Wechsler", "Scene switcher"));
+        gesture(info, t("Doppelt tippen", "Double tap"), t("Display aus oder an", "Display off or on"));
+        if (Inbox.built(this)) gesture(info, t("Musikkarte antippen", "Tap music card"), t("Große Steuerung", "Large controls"));
+        q.add(info, 12);
+        ask(q.button(t("Fertig", "Done"), true, null));
+    }
+
+    private void gestureRow(LinearLayout l, String title, final String prefKey, String curAct) {
+        final String[] cur = { curAct };
+        final TextView[] valRef = new TextView[1];
+        valRef[0] = row(l, title, null, new Runnable() { public void run() {
+            int idx = findIdx(GESTURE_CHOICES, cur[0], 0);
+            String next = GESTURE_CHOICES[(idx + 1) % GESTURE_CHOICES.length];
+            cur[0] = next;
+            App.prefs(MainActivity.this).edit().putString(prefKey, next).apply();
+            if (valRef[0] != null) valRef[0].setText(gestureName(next) + "  ›");
+        }});
+        valRef[0].setText(gestureName(curAct) + "  ›");
     }
     private void gesture(LinearLayout l, String what, String effect) { row(l, what, null, Ui.label(this, effect, 14, Ui.GRAY, Fonts.plain(this)), null); }
+
+    // =========================================================================
+    // WETTER & ORT (Open-Meteo, komplett ohne GPS-Zwang & ohne Shizuku)
+    // =========================================================================
+    private void openWeatherSheet() {
+        String curSummary = WeatherStore.hasFreshData(this)
+                ? (t("Aktuell: ", "Current: ") + WeatherStore.summary(this))
+                : t("Trage deinen Ort ein – das Wetter erscheint in der Wetter-Szene und optional unter der Uhr.",
+                    "Enter your city — weather appears in the Weather scene and optionally below the clock.");
+        final Sheet q = new Sheet(this, t("Wetter & Ort", "Weather & city"), curSummary);
+        final EditText inpCity = styledInput(t("Ort (z. B. Neuenhaus, Berlin)", "City (e.g. Berlin, London)"), WeatherStore.cityLabel(this), false);
+        q.add(Ui.label(this, t("Ort", "City"), 13, Ui.GRAY, Fonts.bold(this)), 12);
+        q.add(inpCity, 6);
+
+        final int rUnit = q.rowCount();
+        q.row(t("Einheit: ", "Unit: ") + (WeatherStore.isFahrenheit(this) ? "°F" : "°C"), Ui.TEXT, true, new Runnable() { public void run() {
+            boolean nextF = !WeatherStore.isFahrenheit(MainActivity.this);
+            WeatherStore.setFahrenheit(MainActivity.this, nextF);
+            q.rename(rUnit, t("Einheit: ", "Unit: ") + (nextF ? "°F" : "°C"));
+            phone.refreshEnv();
+            phone.restyle();
+            RearActivity.refreshEnv();
+            RearActivity.restyle();
+        }});
+
+        if (WeatherStore.configured(this)) {
+            q.row(t("Wetter jetzt aktualisieren", "Refresh weather now"), Ui.TEXT, false, new Runnable() { public void run() {
+                Toast.makeText(MainActivity.this, t("Lade Wetter…", "Loading weather…"), Toast.LENGTH_SHORT).show();
+                WeatherStore.refresh(MainActivity.this, true, new WeatherStore.Done() {
+                    @Override public void result(boolean ok, String msg) {
+                        phone.refreshEnv();
+                        phone.restyle();
+                        fillSceneExtras();
+                        Toast.makeText(MainActivity.this, ok ? (t("Aktualisiert: ", "Updated: ") + WeatherStore.summary(MainActivity.this)) : msg, Toast.LENGTH_SHORT).show();
+                    }
+                });
+            }});
+        }
+
+        q.button(t("Ort speichern & laden", "Save & load weather"), true, new Runnable() { public void run() {
+            String city = inpCity.getText().toString().trim();
+            Toast.makeText(MainActivity.this, t("Suche Ort…", "Looking up city…"), Toast.LENGTH_SHORT).show();
+            WeatherStore.searchAndSave(MainActivity.this, city, new WeatherStore.Done() {
+                @Override public void result(boolean ok, String msg) {
+                    phone.refreshEnv();
+                    phone.restyle();
+                    fillSceneExtras();
+                    Toast.makeText(MainActivity.this, ok ? (t("Wetter geladen: ", "Weather loaded: ") + WeatherStore.summary(MainActivity.this)) : msg, Toast.LENGTH_LONG).show();
+                }
+            });
+        }});
+        ask(q.button(t("Abbrechen", "Cancel"), false, null));
+    }
+
+    // =========================================================================
+    // COUNTDOWN-MANAGER (inline unter der Galerie & im Menü)
+    // =========================================================================
+    private void openCountdownsSheet() {
+        Sheet q = new Sheet(this, t("Countdown-Termine", "Countdown events"),
+                t("Eigene Termine hinzufügen, bearbeiten, sortieren oder löschen.", "Add, edit, reorder, or delete countdown dates."));
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        populateCountdownRows(box, true);
+        q.add(box, 12);
+        q.button(t("+ Neuer Countdown", "+ Add countdown"), true, new Runnable() { public void run() { openCountdownEditor(null); }});
+        if (CountdownStore.isCustomized(this)) {
+            q.row(t("Standard-Termine wiederherstellen", "Restore default events"), Ui.GRAY, false, new Runnable() { public void run() {
+                CountdownStore.reset(MainActivity.this);
+                onCountdownsChanged();
+                Toast.makeText(MainActivity.this, t("Standard wiederhergestellt", "Defaults restored"), Toast.LENGTH_SHORT).show();
+            }});
+        }
+        ask(q.button(t("Schließen", "Close"), false, null));
+    }
+
+    private void onCountdownsChanged() {
+        fillSceneExtras();
+        phone.refreshEnv();
+        RearActivity.refreshEnv();
+    }
+
+    private void populateCountdownRows(LinearLayout container, final boolean reopenSheet) {
+        container.removeAllViews();
+        final List<CountdownStore.Item> list = CountdownStore.list(this);
+        if (list.isEmpty()) {
+            TextView empty = Ui.label(this, t("Noch keine Termine. Tippe auf „+ Neuer Countdown“.", "No events yet. Tap “+ Add countdown”."), 13, Ui.GRAY, Fonts.plain(this));
+            empty.setPadding(dp(8), dp(10), dp(8), dp(10));
+            container.addView(empty);
+            return;
+        }
+        for (int i = 0; i < list.size(); i++) {
+            final int idx = i;
+            final CountdownStore.Item ev = list.get(i);
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setBackground(Ui.plate(Ui.LINE, dp(14)));
+            row.setPadding(dp(12), dp(10), dp(8), dp(10));
+            LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-1, -2);
+            if (i > 0) rp.topMargin = dp(8);
+
+            View dot = new View(this);
+            dot.setBackground(Ui.plate(CountdownStore.parseColorInt(ev.colorHex), dp(6)));
+            LinearLayout.LayoutParams dpLp = new LinearLayout.LayoutParams(dp(11), dp(11));
+            dpLp.rightMargin = dp(10);
+            row.addView(dot, dpLp);
+
+            LinearLayout col = new LinearLayout(this);
+            col.setOrientation(LinearLayout.VERTICAL);
+            TextView tvTitle = Ui.label(this, ev.title, 15, Ui.TEXT, Fonts.bold(this));
+            tvTitle.setSingleLine(true);
+            tvTitle.setEllipsize(TextUtils.TruncateAt.END);
+            TextView tvSub = Ui.label(this, CountdownStore.formatSubtitle(ev), 12, Ui.GRAY, Fonts.plain(this));
+            tvSub.setSingleLine(true);
+            col.addView(tvTitle);
+            col.addView(tvSub);
+            row.addView(col, new LinearLayout.LayoutParams(0, -2, 1f));
+
+            row.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { openCountdownEditor(ev); }});
+
+            // Move Up
+            TextView upBtn = Ui.label(this, "↑", 15, idx > 0 ? Ui.TEXT : Ui.RAISED, Fonts.bold(this));
+            upBtn.setGravity(Gravity.CENTER);
+            upBtn.setPadding(dp(8), dp(6), dp(8), dp(6));
+            if (idx > 0) {
+                upBtn.setOnClickListener(new View.OnClickListener() { public void onClick(View v) {
+                    CountdownStore.move(MainActivity.this, idx, -1);
+                    onCountdownsChanged();
+                    if (reopenSheet) openCountdownsSheet();
+                }});
+            }
+            row.addView(upBtn);
+
+            // Move Down
+            TextView dnBtn = Ui.label(this, "↓", 15, idx < list.size() - 1 ? Ui.TEXT : Ui.RAISED, Fonts.bold(this));
+            dnBtn.setGravity(Gravity.CENTER);
+            dnBtn.setPadding(dp(8), dp(6), dp(8), dp(6));
+            if (idx < list.size() - 1) {
+                dnBtn.setOnClickListener(new View.OnClickListener() { public void onClick(View v) {
+                    CountdownStore.move(MainActivity.this, idx, 1);
+                    onCountdownsChanged();
+                    if (reopenSheet) openCountdownsSheet();
+                }});
+            }
+            row.addView(dnBtn);
+
+            // Delete
+            TextView delBtn = Ui.label(this, "×", 18, Ui.RED, Fonts.bold(this));
+            delBtn.setGravity(Gravity.CENTER);
+            delBtn.setPadding(dp(8), dp(4), dp(8), dp(4));
+            delBtn.setOnClickListener(new View.OnClickListener() { public void onClick(View v) {
+                CountdownStore.delete(MainActivity.this, ev.id);
+                onCountdownsChanged();
+                if (reopenSheet) openCountdownsSheet();
+            }});
+            row.addView(delBtn);
+
+            container.addView(row, rp);
+        }
+    }
+
+    private void openCountdownEditor(final CountdownStore.Item editing) {
+        final boolean isEdit = editing != null;
+        Calendar defCal = Calendar.getInstance();
+        defCal.add(Calendar.DAY_OF_YEAR, 30);
+        String defDate = String.format(Locale.US, "%04d-%02d-%02d",
+                defCal.get(Calendar.YEAR), defCal.get(Calendar.MONTH) + 1, defCal.get(Calendar.DAY_OF_MONTH));
+        final String[] dateIso = { isEdit ? CountdownStore.normalizeDate(editing.dateIso) : defDate };
+        final String[] timeHm = { isEdit ? CountdownStore.normalizeTime(editing.timeHm) : "00:00" };
+        final String[] colorHex = { isEdit ? CountdownStore.normalizeColor(editing.colorHex)
+                : CountdownStore.COLORS[CountdownStore.list(this).size() % CountdownStore.COLORS.length] };
+        final boolean[] repeat = { isEdit && editing.repeatYearly };
+
+        final Sheet q = new Sheet(this,
+                isEdit ? t("Countdown bearbeiten", "Edit countdown") : t("Neuer Countdown", "New countdown"),
+                null);
+        final EditText inpTitle = styledInput(t("Name (z. B. Urlaub, Geburtstag)", "Title (e.g. Vacation, Birthday)"), isEdit ? editing.title : "", false);
+        q.add(Ui.label(this, t("Name", "Title"), 13, Ui.GRAY, Fonts.bold(this)), 12);
+        q.add(inpTitle, 6);
+
+        final int rDate = q.rowCount();
+        q.row(t("Zieldatum: ", "Target date: ") + dateIso[0], Ui.TEXT, true, new Runnable() { public void run() {
+            String[] p = dateIso[0].split("-");
+            int y = p.length == 3 ? Integer.parseInt(p[0]) : 2027;
+            int mo = p.length == 3 ? Integer.parseInt(p[1]) : 1;
+            int d = p.length == 3 ? Integer.parseInt(p[2]) : 1;
+            new DatePickerDialog(MainActivity.this, new DatePickerDialog.OnDateSetListener() {
+                @Override public void onDateSet(DatePicker view, int py, int pm, int pd) {
+                    dateIso[0] = String.format(Locale.US, "%04d-%02d-%02d", py, pm + 1, pd);
+                    q.rename(rDate, t("Zieldatum: ", "Target date: ") + dateIso[0]);
+                }
+            }, y, mo - 1, d).show();
+        }});
+
+        final int rTime = q.rowCount();
+        q.row(t("Uhrzeit: ", "Target time: ") + timeHm[0], Ui.TEXT, true, new Runnable() { public void run() {
+            String[] p = timeHm[0].split(":");
+            int h = p.length == 2 ? Integer.parseInt(p[0]) : 0;
+            int m = p.length == 2 ? Integer.parseInt(p[1]) : 0;
+            new TimePickerDialog(MainActivity.this, new TimePickerDialog.OnTimeSetListener() {
+                @Override public void onTimeSet(TimePicker view, int ph, int pm) {
+                    timeHm[0] = String.format(Locale.US, "%02d:%02d", ph, pm);
+                    q.rename(rTime, t("Uhrzeit: ", "Target time: ") + timeHm[0]);
+                }
+            }, h, m, true).show();
+        }});
+
+        // Schnell-Uhrzeiten
+        LinearLayout tChips = new LinearLayout(this);
+        tChips.setOrientation(LinearLayout.HORIZONTAL);
+        String[] presets = {"00:00", "08:00", "12:00", "18:00", "20:00"};
+        for (int i = 0; i < presets.length; i++) {
+            final String pr = presets[i];
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+            if (i > 0) lp.leftMargin = dp(6);
+            tChips.addView(miniChip(pr, new Runnable() { public void run() {
+                timeHm[0] = pr;
+                q.rename(rTime, t("Uhrzeit: ", "Target time: ") + timeHm[0]);
+            }}), lp);
+        }
+        q.add(tChips, 10);
+
+        final int rRep = q.rowCount();
+        q.row(t("Jährlich wiederholen: ", "Repeat yearly: ") + (repeat[0] ? t("Ein", "On") : t("Aus", "Off")), Ui.TEXT, true, new Runnable() { public void run() {
+            repeat[0] = !repeat[0];
+            q.rename(rRep, t("Jährlich wiederholen: ", "Repeat yearly: ") + (repeat[0] ? t("Ein", "On") : t("Aus", "Off")));
+        }});
+
+        // 8 Akzentfarben
+        q.add(Ui.label(this, t("Akzentfarbe", "Accent color"), 13, Ui.GRAY, Fonts.bold(this)), 12);
+        LinearLayout cRow = new LinearLayout(this);
+        cRow.setOrientation(LinearLayout.HORIZONTAL);
+        final View[] swatches = new View[CountdownStore.COLORS.length];
+        for (int i = 0; i < CountdownStore.COLORS.length; i++) {
+            final int ci = i;
+            final String hex = CountdownStore.COLORS[i];
+            View sw = new View(this);
+            swatches[i] = sw;
+            boolean sel = hex.equalsIgnoreCase(colorHex[0]);
+            sw.setBackground(Ui.plate(CountdownStore.parseColorInt(hex), dp(16)));
+            sw.setAlpha(sel ? 1f : .42f);
+            sw.setScaleX(sel ? 1.15f : 1f);
+            sw.setScaleY(sel ? 1.15f : 1f);
+            sw.setOnClickListener(new View.OnClickListener() { public void onClick(View v) {
+                colorHex[0] = hex;
+                for (int j = 0; j < swatches.length; j++) {
+                    boolean active = (j == ci);
+                    swatches[j].setAlpha(active ? 1f : .42f);
+                    swatches[j].setScaleX(active ? 1.15f : 1f);
+                    swatches[j].setScaleY(active ? 1.15f : 1f);
+                }
+            }});
+            LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(dp(28), dp(28));
+            if (i > 0) sp.leftMargin = dp(8);
+            cRow.addView(sw, sp);
+        }
+        q.add(cRow, 8);
+
+        q.button(t("Speichern", "Save"), true, new Runnable() { public void run() {
+            String title = inpTitle.getText().toString().trim();
+            if (title.length() == 0) title = t("Mein Countdown", "My countdown");
+            CountdownStore.save(MainActivity.this, new CountdownStore.Item(
+                    isEdit ? editing.id : "", title, dateIso[0], timeHm[0], colorHex[0], repeat[0]));
+            onCountdownsChanged();
+            Toast.makeText(MainActivity.this, title + t(" gespeichert", " saved"), Toast.LENGTH_SHORT).show();
+        }});
+        ask(q.button(t("Abbrechen", "Cancel"), false, null));
+    }
+
+    private void fillSceneExtras() {
+        if (sceneExtras == null || now == null) return;
+        sceneExtras.removeAllViews();
+        if (Scene.ID_COUNTDOWN.equals(now.id)) {
+            sceneExtras.setVisibility(View.VISIBLE);
+            LinearLayout card = new LinearLayout(this);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setBackground(Ui.plate(Ui.TILE, dp(20)));
+            card.setPadding(dp(16), dp(14), dp(16), dp(16));
+
+            LinearLayout headRow = new LinearLayout(this);
+            headRow.setOrientation(LinearLayout.HORIZONTAL);
+            headRow.setGravity(Gravity.CENTER_VERTICAL);
+            TextView title = Ui.label(this, t("Countdown-Termine", "Countdown events"), 17, Ui.TEXT, Fonts.title(this));
+            headRow.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
+            if (CountdownStore.isCustomized(this)) {
+                TextView rst = Ui.label(this, t("Standard", "Reset"), 12, Ui.GRAY, Fonts.bold(this));
+                rst.setPadding(dp(8), dp(4), dp(4), dp(4));
+                rst.setOnClickListener(new View.OnClickListener() { public void onClick(View v) {
+                    CountdownStore.reset(MainActivity.this);
+                    onCountdownsChanged();
+                }});
+                headRow.addView(rst);
+            }
+            card.addView(headRow);
+
+            LinearLayout addBtnWrap = new LinearLayout(this);
+            addBtnWrap.setPadding(0, dp(10), 0, dp(10));
+            addBtnWrap.addView(Ui.pill(this, t("+ Neuer Countdown", "+ Add countdown"), true, new Runnable() { public void run() { openCountdownEditor(null); }}),
+                    new LinearLayout.LayoutParams(-1, -2));
+            card.addView(addBtnWrap);
+
+            LinearLayout rows = new LinearLayout(this);
+            rows.setOrientation(LinearLayout.VERTICAL);
+            populateCountdownRows(rows, false);
+            card.addView(rows);
+
+            sceneExtras.addView(card, new LinearLayout.LayoutParams(-1, -2));
+        } else if (Scene.ID_WEATHER.equals(now.id)) {
+            sceneExtras.setVisibility(View.VISIBLE);
+            LinearLayout card = new LinearLayout(this);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setBackground(Ui.plate(Ui.TILE, dp(20)));
+            card.setPadding(dp(16), dp(14), dp(16), dp(16));
+            card.addView(Ui.label(this, t("Wetter-Szene", "Weather scene"), 17, Ui.TEXT, Fonts.title(this)));
+            String stTxt = WeatherStore.hasFreshData(this)
+                    ? (WeatherStore.summary(this) + " (" + (WeatherStore.isFahrenheit(this) ? "°F" : "°C") + ")")
+                    : t("Noch kein Ort festgelegt – tippe unten, um deinen Ort einzutragen.", "No city set yet — tap below to enter your city.");
+            TextView sub = Ui.label(this, stTxt, 13, Ui.GRAY, Fonts.plain(this));
+            sub.setPadding(0, dp(4), 0, dp(12));
+            card.addView(sub);
+            card.addView(Ui.pill(this, t("Wetter-Ort & Einheit einstellen", "Set weather city & unit"), true, new Runnable() { public void run() { openWeatherSheet(); }}),
+                    new LinearLayout.LayoutParams(-1, -2));
+            sceneExtras.addView(card, new LinearLayout.LayoutParams(-1, -2));
+        } else {
+            sceneExtras.setVisibility(View.GONE);
+        }
+    }
+
+    // =========================================================================
+    // JSON BACKUP EXPORT / IMPORT (Zwischenablage)
+    // =========================================================================
+    private void openBackupSheet() {
+        Sheet q = new Sheet(this, t("Backup & Wiederherstellen", "Backup & restore"),
+                t("Sichert Web-Adressen, Countdowns, Wetter-Ort, Uhr-Design, Gesten und Ruhezeiten als JSON in die Zwischenablage.",
+                  "Exports web URLs, countdowns, weather city, clock style, gestures and quiet hours as JSON via clipboard."));
+        q.button(t("Einstellungen kopieren (Export)", "Copy settings (Export)"), true, new Runnable() { public void run() {
+            String data = BackupHelper.exportJson(MainActivity.this);
+            ((ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Rueckdisplay-Mod Backup", data));
+            Toast.makeText(MainActivity.this, t("Backup in Zwischenablage kopiert", "Backup copied to clipboard"), Toast.LENGTH_SHORT).show();
+        }});
+        q.row(t("Aus Zwischenablage importieren", "Import from clipboard"), Ui.TEXT, false, new Runnable() { public void run() {
+            try {
+                ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                ClipData clip = cm == null ? null : cm.getPrimaryClip();
+                String raw = (clip != null && clip.getItemCount() > 0 && clip.getItemAt(0).getText() != null)
+                        ? clip.getItemAt(0).getText().toString() : "";
+                int count = BackupHelper.importJson(MainActivity.this, raw);
+                shown = "";
+                fillGallery();
+                phone.restyle();
+                phone.refreshEnv();
+                changed("web");
+                Toast.makeText(MainActivity.this, count + t(" Einstellungen importiert", " settings imported"), Toast.LENGTH_LONG).show();
+            } catch (Exception e) {
+                say(t("Import fehlgeschlagen", "Import failed"), e.getMessage() != null ? e.getMessage() : e.toString());
+            }
+        }});
+        ask(q.button(t("Schließen", "Close"), false, null));
+    }
 
     private void openLogSheet() {
         Sheet q = new Sheet(this, t("Protokoll & Diagnose", "Log & diagnostics"),
@@ -631,6 +1083,9 @@ public class MainActivity extends Page {
         if (permits != null) marks();
         readFolder(true);
         checkUpdates(false, null);
+        if (WeatherStore.configured(this)) WeatherStore.refresh(this, false, new WeatherStore.Done() {
+            @Override public void result(boolean ok, String msg) { if (ok) { phone.refreshEnv(); fillSceneExtras(); } }
+        });
     }
     @Override protected void onPause() {
         super.onPause();
@@ -726,6 +1181,7 @@ public class MainActivity extends Page {
             phone.setContentDescription("Rückdisplay, " + now.title() + t(". Antippen für die Vorschau", ". Tap for the preview"));
         }
         name.setText(now.title());
+        fillSceneExtras();
         fillClock();
     }
 
@@ -744,7 +1200,7 @@ public class MainActivity extends Page {
             if (i > 0) p.topMargin = gap;
             gallery.addView(row, p);
         }
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(w, w * 596 / 976);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(w, RearDevice.aspectHeight(this, w));
         if (i % 2 == 1) p.leftMargin = gap;
         row.addView(c, p);
     }
@@ -774,6 +1230,8 @@ public class MainActivity extends Page {
             q.row(t("Auswählen", "Select"), Ui.TEXT, false, new Runnable() { public void run() { choose(s); }});
         }
         if (s.webUrl()) q.row(t("Adresse & Optionen bearbeiten", "Edit URL & options"), Ui.TEXT, false, new Runnable() { public void run() { openWebEditor(s); }});
+        if (Scene.ID_COUNTDOWN.equals(s.id)) q.row(t("Countdown-Termine bearbeiten", "Edit countdown events"), Ui.TEXT, false, new Runnable() { public void run() { openCountdownsSheet(); }});
+        if (Scene.ID_WEATHER.equals(s.id)) q.row(t("Wetter-Ort & Einheit einstellen", "Set weather city & unit"), Ui.TEXT, false, new Runnable() { public void run() { openWeatherSheet(); }});
         q.row(t("Uhr dafür anpassen", "Customize its clock"), Ui.TEXT, false, new Runnable() { public void run() { openClock(s); }});
         if (!s.folder) {
             q.row(s.builtin() ? t("Ausblenden", "Hide") : t("Entfernen", "Remove"), Ui.RED, false, new Runnable() { public void run() { askRemove(s); }});
@@ -904,7 +1362,7 @@ public class MainActivity extends Page {
     }
 
     private void copyLog() {
-        String s = Build.MODEL + ", Android " + Build.VERSION.RELEASE + ", " + Build.VERSION.INCREMENTAL + ", App " + VERSION
+        String s = RearDevice.modelName() + " (" + Build.MODEL + ", " + RearDevice.widthPx(this) + "x" + RearDevice.heightPx(this) + ", Cutout " + RearDevice.cutoutCssPercent(this) + "), Android " + Build.VERSION.RELEASE + ", " + Build.VERSION.INCREMENTAL + ", App " + VERSION
                 + "\nErlaubt: " + Permits.state(this) + (Inbox.built(this) ? ", Mitteilungen " + Inbox.allowed(this) : ", ohne Musikkarte") + "\n" + App.logText();
         ((ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText(t("Protokoll", "Log"), s));
         Toast.makeText(this, t("Kopiert", "Copied"), Toast.LENGTH_SHORT).show();
