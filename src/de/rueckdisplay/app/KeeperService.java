@@ -39,7 +39,7 @@ public class KeeperService extends Service implements DisplayManager.DisplayList
     private final Runnable bgPeriodic = new Runnable() { public void run() {
         if (stopping) return;
         UpdateCheck.check(KeeperService.this, false, null);
-        if (WeatherStore.configured(KeeperService.this)) WeatherStore.refresh(KeeperService.this, false, null);
+        if (WeatherStore.configured(KeeperService.this)) WeatherStore.refresh(KeeperService.this, false, false, null);
         App.MAIN.postDelayed(this, 30L * 60L * 1000L);
     }};
     private final BroadcastReceiver receiver = new BroadcastReceiver() {
