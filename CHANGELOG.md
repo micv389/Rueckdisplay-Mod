@@ -8,6 +8,9 @@
   - `AndroidManifest.xml` auf `targetSdkVersion="35"` angehoben, `FOREGROUND_SERVICE_DATA_SYNC` sowie `android:foregroundServiceType="dataSync"` für `KeeperService` ergänzt.
   - `App.registerSystemReceiver()` und `App.startForegroundDataSync()` sichern `registerReceiver` (`RECEIVER_EXPORTED`) und `startForeground` per API-Check/Reflection ab — kein Crash mehr unter Android 14/15/16.
   - GitHub Actions baut neben `Rueckdisplay-Mod_v1.33.apk` jetzt auch das signierte Google-Play-Bundle `Rueckdisplay-Mod_v1.33.aab` (`Rueckdisplay-Mod-Play-AAB` ausschließlich als Actions-Artifact, nicht im öffentlichen Release).
+- **Einheitlicher 30-Minuten-Auto-Update-Check mit Push & ETag (`UpdateCheck.java`, `MainActivity.java`):**
+  - Prüft jetzt im Hintergrund (`KeeperService`) und beim App-Start alle 30 Minuten per GitHub-ETag (`If-None-Match` / `304`, verbraucht kein API-Limit), sendet einmal pro neuer Version eine Android-Push-Benachrichtigung und hält das ausblendbare Update-Banner synchron.
+  - Interne Versionskonstante `MainActivity.VERSION` sauber auf `"1.33"` aktualisiert.
 - **Zuverlässigere Lade-Anzeige beim Anstecken (`RearActivity`, `ContentView`):**
   - Erkennt das Anstecken zusätzlich per Flanke auf `ACTION_BATTERY_CHANGED` (mit 1,2-Sekunden-Deduplizierung), holt die Anzeige beim Aufwachen aus dem AOD/Dimmer nach und zeigt auch auf Szenen ohne Uhr eine kompakte 5-Sekunden-Lade-Pille an.
 
@@ -17,6 +20,8 @@
   - Raised `targetSdkVersion` to `35` and added `FOREGROUND_SERVICE_DATA_SYNC` + `foregroundServiceType="dataSync"` for `KeeperService`.
   - Added API-safe `App.registerSystemReceiver()` (`RECEIVER_EXPORTED`) and `App.startForegroundDataSync()` helpers to prevent Android 14/15/16 runtime crashes.
   - GitHub Actions now builds a signed Google Play `Rueckdisplay-Mod_v1.33.aab` as a dedicated Actions artifact (kept out of public releases).
+- **Unified 30-minute auto-update check with push & ETag (`UpdateCheck.java`, `MainActivity.java`):**
+  - Automatically checks GitHub Releases every 30 minutes in the background (`KeeperService`) and on resume using ETag (`304 Not Modified`), sends a push notification once per release, and updated `MainActivity.VERSION` to `"1.33"`.
 - **More reliable charging pill (`RearActivity`, `ContentView`):**
   - Added `ACTION_BATTERY_CHANGED` edge detection (1.2s deduplication), wake-from-dim catch-up, and a standalone 5-second pill fallback on clockless scenes.
 
