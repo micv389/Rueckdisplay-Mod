@@ -25,6 +25,14 @@ public final class App extends Application {
 
     @Override public void onCreate() {
         super.onCreate();
+        try {
+            String vn = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+            if (vn != null) {
+                vn = vn.trim();
+                if (vn.startsWith("v") || vn.startsWith("V")) vn = vn.substring(1).trim();
+                if (!vn.isEmpty()) MainActivity.VERSION = vn;
+            }
+        } catch (Throwable ignored) {}
         CrashActivity.watch(this);
         Lang.use(prefs(this).getString("lang", ""));
     }
