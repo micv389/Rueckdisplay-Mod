@@ -24,7 +24,13 @@ rm -rf out gen && mkdir -p out/classes out/stubs gen
 APK=Rueckdisplay.apk
 if [ "$1" = musik ]; then APK=Rueckdisplay_Musik.apk; cp AndroidManifest.xml out/; else sed '/<!-- Musik/,/<!-- \/Musik -->/d' AndroidManifest.xml > out/AndroidManifest.xml; fi
 APP_ID="${APP_ID:-de.micv.rueckdisplay}"
-AAPT2_BIN="${AAPT2_BIN:-$(command -v aapt2 || find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" "${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}/build-tools" -name aapt2 2>/dev/null | sort -V | tail -n 1 || true)}"
+# SDK-aapt2 immer vor dem veralteten Ubuntu-/usr/bin/aapt2 bevorzugen (noetig fuer android-35/android.jar)
+if [ -z "$AAPT2_BIN" ] || [ ! -x "$AAPT2_BIN" ]; then
+  AAPT2_BIN="$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" "${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}/build-tools" /usr/local/lib/android/sdk/build-tools -name aapt2 2>/dev/null | sort -V | tail -n 1 || true)"
+fi
+if [ -z "$AAPT2_BIN" ] || [ ! -x "$AAPT2_BIN" ]; then
+  AAPT2_BIN="$(command -v aapt2 || true)"
+fi
 if [ -n "$AAPT2_BIN" ] && [ -x "$AAPT2_BIN" ]; then
   echo "Nutze aapt2: $AAPT2_BIN (Paket: $APP_ID)"
   "$AAPT2_BIN" compile --dir res -o out/res.zip
@@ -34,9 +40,10 @@ if [ -n "$AAPT2_BIN" ] && [ -x "$AAPT2_BIN" ]; then
     --rename-manifest-package "$APP_ID" \
     --custom-package de.rueckdisplay.app \
     -A assets \
-    -R out/res.zip \
+    -0 arsc \
     --java gen \
-    --auto-add-overlay
+    --auto-add-overlay \
+    out/res.zip
 else
   echo "Nutze Legacy-aapt (Paket: $APP_ID)"
   aapt package -f -m -J gen --rename-manifest-package "$APP_ID" -M out/AndroidManifest.xml -S res -A assets -I "$J" -0 arsc -F out/base.apk
