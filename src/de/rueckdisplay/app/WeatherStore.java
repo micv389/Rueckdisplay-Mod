@@ -2,37 +2,98 @@ package de.rueckdisplay.app;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.location.Address;
+import android.location.Geocoder;
+import android.location.Location;
+import android.location.LocationListener;
+import android.location.LocationManager;
+import android.os.Bundle;
+import android.os.Looper;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLEncoder;
 import java.util.Calendar;
+import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
- * Lokales Wetter über Open-Meteo (ohne GPS-Zwang und ohne Shizuku):
- * Nutzer trägt seinen Ort ein, Geocoding findet die Koordinaten, Forecast holt aktuelle Temperatur,
- * Zustand, Min/Max und 4-Stunden-Vorhersage für die Uhr-Zeile und die Wetter-Szene.
+ * Lokales Wetter über Open-Meteo (komplett ohne Shizuku):
+ * Wahlweise mit manuellem Ortsnamen (ohne Standort-Freigabe) oder optional mit
+ * automatischem Handy-Standort (ACCESS_COARSE_LOCATION, Stadt-Genauigkeit).
  */
 final class WeatherStore {
     interface Done { void result(boolean ok, String msg); }
 
+    static final String PERM_LOCATION = "android.permission.ACCESS_COARSE_LOCATION";
+    private static final String PERM_FINE = "android.permission.ACCESS_FINE_LOCATION";
     private static final long REFRESH_MS = 30L * 60L * 1000L;
+    private static final long CACHED_FIX_MAX_AGE_MS = 20L * 60L * 1000L;
+    private static final long FIX_TIMEOUT_MS = 8_000L;
     private static volatile boolean busy = false;
 
-    static boolean configured(Context c) {
+    static boolean useDeviceLocation(Context c) {
+        return App.prefs(c).getBoolean("weather_auto", false);
+    }
+
+    static void setUseDeviceLocation(Context c, boolean on) {
+        App.prefs(c).edit().putBoolean("weather_auto", on).commit();
+    }
+
+    static boolean hasLocationPermission(Context c) {
+        try {
+            return c.checkSelfPermission(PERM_LOCATION) == PackageManager.PERMISSION_GRANTED
+                    || c.checkSelfPermission(PERM_FINE) == PackageManager.PERMISSION_GRANTED;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    static boolean hasManualCity(Context c) {
         SharedPreferences p = App.prefs(c);
         return p.getString("weather_city", "").trim().length() > 0 && p.contains("weather_lat");
     }
 
-    static String cityLabel(Context c) {
+    static boolean autoActive(Context c) {
+        return useDeviceLocation(c) && hasLocationPermission(c);
+    }
+
+    static boolean configured(Context c) {
+        return autoActive(c) || hasManualCity(c);
+    }
+
+    static String manualCityLabel(Context c) {
         SharedPreferences p = App.prefs(c);
         String lbl = p.getString("weather_label", "").trim();
         if (lbl.length() > 0) return lbl;
         return p.getString("weather_city", "").trim();
+    }
+
+    static String autoCityLabel(Context c) {
+        return App.prefs(c).getString("weather_auto_label", "").trim();
+    }
+
+    static String cityLabel(Context c) {
+        SharedPreferences p = App.prefs(c);
+        boolean autoSrc = "auto".equals(p.getString("weather_src", ""));
+        if (autoActive(c) && (autoSrc || !hasManualCity(c))) {
+            String autoLbl = p.getString("weather_auto_label", "").trim();
+            return autoLbl.length() > 0 ? autoLbl : Lang.of("Aktueller Standort", "Current location");
+        }
+        String manual = manualCityLabel(c);
+        if (manual.length() > 0) return manual;
+        if (autoActive(c)) {
+            String autoLbl = p.getString("weather_auto_label", "").trim();
+            return autoLbl.length() > 0 ? autoLbl : Lang.of("Aktueller Standort", "Current location");
+        }
+        return "";
     }
 
     static boolean isFahrenheit(Context c) {
@@ -128,6 +189,7 @@ final class WeatherStore {
         return Lang.of("Wechselhaft", "Cloudy");
     }
 
+    /** Speichert einen manuell eingegebenen Ort und schaltet auf manuellen Modus um. */
     static void searchAndSave(final Context context, final String rawCity, final Done cb) {
         final String city = rawCity == null ? "" : rawCity.trim();
         if (city.length() == 0) {
@@ -153,13 +215,15 @@ final class WeatherStore {
                 String admin = hit.optString("admin1", "");
                 String country = hit.optString("country_code", "");
                 App.prefs(app).edit()
+                        .putBoolean("weather_auto", false)
+                        .putString("weather_src", "manual")
                         .putString("weather_city", city)
                         .putString("weather_label", name)
                         .putString("weather_lat", String.valueOf(lat))
                         .putString("weather_lon", String.valueOf(lon))
                         .commit();
-                App.log("Wetter-Ort: " + name + (admin.length() > 0 ? ", " + admin : "") + " (" + country + ")");
-                fetchForecastSync(app, lat, lon);
+                App.log("Wetter-Ort (manuell): " + name + (admin.length() > 0 ? ", " + admin : "") + " (" + country + ")");
+                fetchForecastSync(app, lat, lon, "manual");
                 App.MAIN.post(new Runnable() { public void run() {
                     RearActivity.refreshEnv();
                     RearActivity.restyle();
@@ -176,10 +240,14 @@ final class WeatherStore {
     }
 
     static void refresh(final Context context, final boolean force, final Done cb) {
+        refresh(context, force, true, cb);
+    }
+
+    static void refresh(final Context context, final boolean force, final boolean allowActiveLocation, final Done cb) {
         final Context app = context.getApplicationContext();
-        SharedPreferences p = App.prefs(app);
+        final SharedPreferences p = App.prefs(app);
         if (!configured(app)) {
-            postDone(cb, false, "");
+            postDone(cb, false, Lang.of("Kein Ort oder Standort eingerichtet", "No city or location set"));
             return;
         }
         long elapsed = System.currentTimeMillis() - p.getLong("weather_at", 0L);
@@ -189,17 +257,54 @@ final class WeatherStore {
         }
         if (busy) return;
         busy = true;
-        final double lat, lon;
-        try {
-            lat = Double.parseDouble(p.getString("weather_lat", "0"));
-            lon = Double.parseDouble(p.getString("weather_lon", "0"));
-        } catch (Exception e) {
-            busy = false;
-            return;
-        }
         Thread th = new Thread(new Runnable() { public void run() {
             try {
-                fetchForecastSync(app, lat, lon);
+                boolean wantAuto = autoActive(app);
+                double lat = 0.0, lon = 0.0;
+                String src = "manual";
+                boolean haveCoords = false;
+
+                if (wantAuto) {
+                    Location loc = findDeviceLocation(app, allowActiveLocation);
+                    if (loc != null) {
+                        lat = loc.getLatitude();
+                        lon = loc.getLongitude();
+                        src = "auto";
+                        haveCoords = true;
+                        String resolvedName = reverseGeocodeCity(app, lat, lon);
+                        App.prefs(app).edit()
+                                .putString("weather_auto_lat", String.valueOf(lat))
+                                .putString("weather_auto_lon", String.valueOf(lon))
+                                .putString("weather_auto_label", resolvedName)
+                                .commit();
+                        App.log("Standort erkannt: " + (resolvedName.length() > 0 ? resolvedName : "Koordinaten"));
+                    } else if (p.contains("weather_auto_lat") && p.contains("weather_auto_lon")) {
+                        lat = parseDoubleSafe(p.getString("weather_auto_lat", "0"));
+                        lon = parseDoubleSafe(p.getString("weather_auto_lon", "0"));
+                        if (lat != 0.0 || lon != 0.0) {
+                            src = "auto";
+                            haveCoords = true;
+                        }
+                    }
+                }
+
+                if (!haveCoords && hasManualCity(app)) {
+                    lat = parseDoubleSafe(p.getString("weather_lat", "0"));
+                    lon = parseDoubleSafe(p.getString("weather_lon", "0"));
+                    src = "manual";
+                    haveCoords = (lat != 0.0 || lon != 0.0);
+                    if (wantAuto && haveCoords) {
+                        App.log("Standort nicht verfügbar – nutze gespeicherten Ort: " + manualCityLabel(app));
+                    }
+                }
+
+                if (!haveCoords) {
+                    postDone(cb, false, Lang.of("Standort konnte nicht ermittelt werden (Standortdienste an?)",
+                            "Could not determine location (is Location turned on?)"));
+                    return;
+                }
+
+                fetchForecastSync(app, lat, lon, src);
                 App.MAIN.post(new Runnable() { public void run() {
                     RearActivity.refreshEnv();
                     RearActivity.restyle();
@@ -217,7 +322,93 @@ final class WeatherStore {
         th.start();
     }
 
-    private static void fetchForecastSync(Context app, double lat, double lon) throws Exception {
+    private static double parseDoubleSafe(String s) {
+        try { return Double.parseDouble(s); } catch (Exception ignored) { return 0.0; }
+    }
+
+    /** Liest den ungefähren Handy-Standort (zuletzt bekannten Fix zuerst, sonst einmaliges Update mit Timeout). */
+    private static Location findDeviceLocation(Context app, boolean allowActiveRequest) {
+        if (!hasLocationPermission(app)) return null;
+        final LocationManager lm = (LocationManager) app.getSystemService(Context.LOCATION_SERVICE);
+        if (lm == null) return null;
+
+        String[] providers = { "fused", LocationManager.NETWORK_PROVIDER, LocationManager.GPS_PROVIDER, LocationManager.PASSIVE_PROVIDER };
+        Location bestCached = null;
+        for (int i = 0; i < providers.length; i++) {
+            try {
+                Location l = lm.getLastKnownLocation(providers[i]);
+                if (l != null && (bestCached == null || l.getTime() > bestCached.getTime())) {
+                    bestCached = l;
+                }
+            } catch (Throwable ignored) {}
+        }
+        if (bestCached != null && (System.currentTimeMillis() - bestCached.getTime()) < CACHED_FIX_MAX_AGE_MS) {
+            return bestCached;
+        }
+        if (!allowActiveRequest || Looper.myLooper() == Looper.getMainLooper()) {
+            return bestCached;
+        }
+
+        final AtomicReference<Location> freshRef = new AtomicReference<Location>(null);
+        final CountDownLatch latch = new CountDownLatch(1);
+        final LocationListener listener = new LocationListener() {
+            @Override public void onLocationChanged(Location loc) {
+                if (loc != null && freshRef.compareAndSet(null, loc)) {
+                    latch.countDown();
+                }
+            }
+            @Override public void onStatusChanged(String provider, int status, Bundle extras) {}
+            @Override public void onProviderEnabled(String provider) {}
+            @Override public void onProviderDisabled(String provider) {}
+        };
+
+        final String[] reqProviders = { "fused", LocationManager.NETWORK_PROVIDER, LocationManager.GPS_PROVIDER };
+        final boolean[] requestedAny = { false };
+        final CountDownLatch regLatch = new CountDownLatch(1);
+        App.MAIN.post(new Runnable() { public void run() {
+            try {
+                for (int i = 0; i < reqProviders.length; i++) {
+                    String pr = reqProviders[i];
+                    try {
+                        if ("fused".equals(pr) || lm.isProviderEnabled(pr)) {
+                            lm.requestLocationUpdates(pr, 0L, 0f, listener, Looper.getMainLooper());
+                            requestedAny[0] = true;
+                        }
+                    } catch (Throwable ignored) {}
+                }
+            } finally {
+                regLatch.countDown();
+            }
+        }});
+        try { regLatch.await(1500L, TimeUnit.MILLISECONDS); } catch (InterruptedException ignored) {}
+        if (requestedAny[0]) {
+            try { latch.await(FIX_TIMEOUT_MS, TimeUnit.MILLISECONDS); } catch (InterruptedException ignored) {}
+            App.MAIN.post(new Runnable() { public void run() {
+                try { lm.removeUpdates(listener); } catch (Throwable ignored) {}
+            }});
+        }
+        Location fresh = freshRef.get();
+        return fresh != null ? fresh : bestCached;
+    }
+
+    /** Löst Koordinaten über Androids integrierten Geocoder in einen Ortsnamen auf (Fallback: ""). */
+    private static String reverseGeocodeCity(Context app, double lat, double lon) {
+        try {
+            if (!Geocoder.isPresent()) return "";
+            Geocoder gc = new Geocoder(app, Lang.locale());
+            List<Address> list = gc.getFromLocation(lat, lon, 1);
+            if (list != null && !list.isEmpty()) {
+                Address a = list.get(0);
+                String name = a.getLocality();
+                if (name == null || name.trim().length() == 0) name = a.getSubAdminArea();
+                if (name == null || name.trim().length() == 0) name = a.getAdminArea();
+                if (name != null) return name.trim();
+            }
+        } catch (Throwable ignored) {}
+        return "";
+    }
+
+    private static void fetchForecastSync(Context app, double lat, double lon, String src) throws Exception {
         String url = String.format(Locale.US,
                 "https://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f"
                         + "&current=temperature_2m,weather_code,is_day"
@@ -272,6 +463,7 @@ final class WeatherStore {
         }
 
         App.prefs(app).edit()
+                .putString("weather_src", src)
                 .putFloat("weather_temp_c", tempC)
                 .putFloat("weather_min_c", minC)
                 .putFloat("weather_max_c", maxC)
@@ -280,7 +472,7 @@ final class WeatherStore {
                 .putString("weather_hourly", next4.toString())
                 .putLong("weather_at", System.currentTimeMillis())
                 .commit();
-        App.log("Wetter aktualisiert: " + Math.round(tempC) + "°C (" + describe(code) + ")");
+        App.log("Wetter aktualisiert (" + src + "): " + Math.round(tempC) + "°C (" + describe(code) + ")");
     }
 
     private static String httpGet(String url) throws Exception {
