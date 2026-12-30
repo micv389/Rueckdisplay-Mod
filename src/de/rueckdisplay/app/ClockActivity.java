@@ -106,8 +106,8 @@ public class ClockActivity extends Page {
         final Toggle secT = check(l, t("Sekunden anzeigen", "Show seconds"), t("Nur im Wachzustand (gedimmt jede Minute)", "Awake only (updates per minute while dimmed)"), false, new Flip() { public void to(boolean on) { put("seconds", on); }});
         final Toggle batT = check(l, t("Akku & Prozent", "Battery & percentage"), t("Zeigt Akkustand & Ladeleistung über der Uhr", "Shows battery level & wattage above the clock"), false, new Flip() { public void to(boolean on) { put("battery", on); }});
         String wNote = WeatherStore.configured(this)
-                ? (t("Aktiver Ort: ", "Active city: ") + WeatherStore.cityLabel(this))
-                : t("Ort unter Zahnrad → Wetter festlegen", "Set city under Gear → Weather");
+                ? (t("Aktiver Ort: ", "Active city: ") + WeatherStore.cityLabel(this) + (WeatherStore.autoActive(this) ? t(" (Auto)", " (Auto)") : ""))
+                : t("Ort oder Standort unter Zahnrad → Wetter festlegen", "Set city or location under Gear → Weather");
         final Toggle wT = check(l, t("Wetter-Zeile", "Weather line"), wNote, false, new Flip() { public void to(boolean on) {
             put("weather", on);
             if (on && WeatherStore.configured(ClockActivity.this)) WeatherStore.refresh(ClockActivity.this, false, null);
