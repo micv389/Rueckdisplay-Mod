@@ -35,6 +35,13 @@ public class RearActivity extends Activity {
             if (on) { closePicker(); dropHint(); }
             view.dim(on);
             view.play(started && !on);
+            if (!on && pendingChargeAt > 0L) {
+                long age = SystemClock.uptimeMillis() - pendingChargeAt;
+                pendingChargeAt = 0L;
+                if (age < 8000L && App.chargeOverlay(RearActivity.this)) {
+                    view.showCharge(RearDevice.batteryPercent(RearActivity.this), RearDevice.chargingWatts(RearActivity.this));
+                }
+            }
         }
         @Override public void push() { RearActivity.this.push(); }
         @Override public void redraw() { if (view != null) view.refreshClock(); }
@@ -47,10 +54,39 @@ public class RearActivity extends Activity {
         @Override public void onDisplayChanged(int id) { if (id == rear && onRear()) dimmer.changed(rearState()); }
     };
     private final Runnable redraw = new Runnable() { public void run() { if (view != null) view.refreshClock(); }};
+    private long lastChargeShownAt = 0L;
+    private long pendingChargeAt = 0L;
+    private boolean lastPluggedState = false;
+    private boolean pluggedStateInit = false;
+    private void triggerChargeOverlay() {
+        if (view == null || !App.chargeOverlay(RearActivity.this)) return;
+        long now = SystemClock.uptimeMillis();
+        if (now - lastChargeShownAt < 1200L) return;
+        lastChargeShownAt = now;
+        if (dimmer.dim()) {
+            pendingChargeAt = now;
+            return;
+        }
+        pendingChargeAt = 0L;
+        view.showCharge(RearDevice.batteryPercent(RearActivity.this), RearDevice.chargingWatts(RearActivity.this));
+    }
     private final BroadcastReceiver powerReceiver = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) {
-            if (view != null && App.chargeOverlay(RearActivity.this) && !dimmer.dim()) {
-                view.showCharge(RearDevice.batteryPercent(RearActivity.this), RearDevice.chargingWatts(RearActivity.this));
+            if (i == null) return;
+            String act = i.getAction();
+            if (Intent.ACTION_POWER_CONNECTED.equals(act)) {
+                lastPluggedState = true;
+                pluggedStateInit = true;
+                triggerChargeOverlay();
+            } else if (Intent.ACTION_BATTERY_CHANGED.equals(act)) {
+                int pl = i.getIntExtra("plugged", 0);
+                int st = i.getIntExtra("status", -1);
+                boolean nowPlugged = pl != 0 || st == 2 || st == 5;
+                if (pluggedStateInit && !lastPluggedState && nowPlugged) {
+                    triggerChargeOverlay();
+                }
+                lastPluggedState = nowPlugged;
+                pluggedStateInit = true;
             }
         }
     };
@@ -88,7 +124,9 @@ public class RearActivity extends Activity {
         rear = id;
         ((DisplayManager) getSystemService(DISPLAY_SERVICE)).registerDisplayListener(displays, App.MAIN);
         try {
-            registerReceiver(powerReceiver, new IntentFilter(Intent.ACTION_POWER_CONNECTED));
+            IntentFilter pf = new IntentFilter(Intent.ACTION_POWER_CONNECTED);
+            pf.addAction(Intent.ACTION_BATTERY_CHANGED);
+            App.registerSystemReceiver(this, powerReceiver, pf);
             powerRegistered = true;
         } catch (Throwable ignored) {}
         hint();
