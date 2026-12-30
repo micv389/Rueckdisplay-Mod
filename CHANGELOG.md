@@ -3,18 +3,20 @@
 ## v1.33 (30.12.2026)
 
 ### Deutsch
-- **Android 15 / Google Play Vorbereitung (`targetSdkVersion 35` & AAB-Build):**
+- **Eigene Paket-ID `de.micv.rueckdisplay` & Android 15 / Google Play Vorbereitung (`targetSdkVersion 35` & AAB-Build):**
+  - Paket-ID für APK und AAB über `--rename-manifest-package de.micv.rueckdisplay` (inkl. vollqualifizierter Komponenten-Namen im Manifest) sauber auf `de.micv.rueckdisplay` umgestellt — keine Überschneidung mehr mit dem Original-Paket `de.rueckdisplay.app` (bei bestehender Vorversion bitte vorher Backup sichern und alte Version deinstallieren).
   - `AndroidManifest.xml` auf `targetSdkVersion="35"` angehoben, `FOREGROUND_SERVICE_DATA_SYNC` sowie `android:foregroundServiceType="dataSync"` für `KeeperService` ergänzt.
   - `App.registerSystemReceiver()` und `App.startForegroundDataSync()` sichern `registerReceiver` (`RECEIVER_EXPORTED`) und `startForeground` per API-Check/Reflection ab — kein Crash mehr unter Android 14/15/16.
-  - GitHub Actions baut neben `Rueckdisplay-Mod_v1.33.apk` jetzt auch ein signiertes Google-Play-Bundle `Rueckdisplay-Mod_v1.33.aab` (via `aapt2` + `bundletool`).
+  - GitHub Actions baut neben `Rueckdisplay-Mod_v1.33.apk` jetzt auch das signierte Google-Play-Bundle `Rueckdisplay-Mod_v1.33.aab` (`Rueckdisplay-Mod-Play-AAB` ausschließlich als Actions-Artifact, nicht im öffentlichen Release).
 - **Zuverlässigere Lade-Anzeige beim Anstecken (`RearActivity`, `ContentView`):**
   - Erkennt das Anstecken zusätzlich per Flanke auf `ACTION_BATTERY_CHANGED` (mit 1,2-Sekunden-Deduplizierung), holt die Anzeige beim Aufwachen aus dem AOD/Dimmer nach und zeigt auch auf Szenen ohne Uhr eine kompakte 5-Sekunden-Lade-Pille an.
 
 ### English
-- **Android 15 / Google Play readiness (`targetSdkVersion 35` & AAB build):**
+- **Dedicated package ID `de.micv.rueckdisplay` & Android 15 / Google Play readiness (`targetSdkVersion 35` & AAB build):**
+  - Switched package ID to `de.micv.rueckdisplay` via `--rename-manifest-package` (with fully qualified manifest components) for clean Google Play publishing alongside the original package.
   - Raised `targetSdkVersion` to `35` and added `FOREGROUND_SERVICE_DATA_SYNC` + `foregroundServiceType="dataSync"` for `KeeperService`.
   - Added API-safe `App.registerSystemReceiver()` (`RECEIVER_EXPORTED`) and `App.startForegroundDataSync()` helpers to prevent Android 14/15/16 runtime crashes.
-  - GitHub Actions now produces a signed Google Play `Rueckdisplay-Mod_v1.33.aab` alongside the APK.
+  - GitHub Actions now builds a signed Google Play `Rueckdisplay-Mod_v1.33.aab` as a dedicated Actions artifact (kept out of public releases).
 - **More reliable charging pill (`RearActivity`, `ContentView`):**
   - Added `ACTION_BATTERY_CHANGED` edge detection (1.2s deduplication), wake-from-dim catch-up, and a standalone 5-second pill fallback on clockless scenes.
 
