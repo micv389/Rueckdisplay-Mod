@@ -81,7 +81,7 @@ final class Overlay extends View {
         Inbox.DECK.leave(inbox);
         for (Runnable x : new Runnable[]{refresh, beat, shrink}) App.MAIN.removeCallbacks(x);
     }
-    @Override protected void onSizeChanged(int w, int h, int ow, int oh) { place = w > 0 && h > 0 ? new Place(w, h, rot, cut, clockTop) : null; }
+    @Override protected void onSizeChanged(int w, int h, int ow, int oh) { place = w > 0 && h > 0 ? new Place(w, h, rot, cut, clockTop, RearDevice.cameraFraction(getContext())) : null; }
     /** Die Uhr ist umgezogen: Die Karten liegen immer gegenüber. */
     void clockTop(boolean top) { clockTop = top; onSizeChanged(getWidth(), getHeight(), 0, 0); invalidate(); }
 
