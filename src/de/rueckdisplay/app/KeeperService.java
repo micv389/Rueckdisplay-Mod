@@ -69,14 +69,14 @@ public class KeeperService extends Service implements DisplayManager.DisplayList
         super.onCreate();
         instance = this;
         brain.setPinMode(App.pin(this));
-        try { startForeground(1, note()); }
+        try { App.startForegroundDataSync(this, 1, note()); }
         catch (Throwable t) { App.log("Dienst darf gerade nicht starten: " + t); stopSelf(); }
         ((DisplayManager) getSystemService(DISPLAY_SERVICE)).registerDisplayListener(this, App.MAIN);
         wasMain = mainOn();
         wasLit = lit();
         IntentFilter f = new IntentFilter(Intent.ACTION_USER_PRESENT);
         f.addAction(Intent.ACTION_CLOSE_SYSTEM_DIALOGS);
-        registerReceiver(receiver, f);
+        App.registerSystemReceiver(this, receiver, f);
         App.MAIN.postDelayed(bgPeriodic, 15000L);
     }
 
