@@ -33,7 +33,7 @@ final class UpdateCheck {
     private static final String K_URL = "release_url";
     private static final String K_DISMISSED = "dismissed_tag";
     private static final String K_NOTIFIED = "notified_tag";
-    private static final long CHECK_INTERVAL_MS = 24L * 60L * 60L * 1000L;
+    private static final long CHECK_INTERVAL_MS = 6L * 60L * 60L * 1000L;
     private static final String CHANNEL_ID = "updates";
     private static final int NOTIFICATION_ID = 2;
 
