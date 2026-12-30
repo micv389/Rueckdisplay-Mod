@@ -32,12 +32,18 @@ jobs:
             apksigner \
             zip
 
-      - name: Locate android.jar
+      - name: Locate android.jar & aapt2
         id: sdk
         run: |
+          AAPT2_BIN="$(command -v aapt2 || find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" "${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}/build-tools" -name aapt2 2>/dev/null | sort -V | tail -n 1 || true)"
+          if [ -n "$AAPT2_BIN" ]; then
+            API_ORDER="35 34 33 36 32 31 30 29 23"
+          else
+            API_ORDER="33 34 32 31 30 29 23"
+          fi
           JAR=""
           for base in "${ANDROID_HOME:-/usr/local/lib/android/sdk}" "${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}" /usr/lib/android-sdk; do
-            for api in 35 36 34 33 32 31 30 29 23; do
+            for api in $API_ORDER; do
               if [ -f "$base/platforms/android-$api/android.jar" ]; then
                 JAR="$base/platforms/android-$api/android.jar"
                 break 2
@@ -47,9 +53,11 @@ jobs:
           if [ -z "$JAR" ]; then
             JAR=$(find /usr/local/lib/android/sdk /usr/lib/android-sdk -name "android.jar" 2>/dev/null | head -n 1 || true)
           fi
+          echo "Detected aapt2: ${AAPT2_BIN:-none (legacy aapt fallback)}"
           echo "Detected android.jar: $JAR"
           test -n "$JAR"
           echo "jar=$JAR" >> "$GITHUB_OUTPUT"
+          echo "aapt2=$AAPT2_BIN" >> "$GITHUB_OUTPUT"
 
       - name: Determine version
         id: ver
@@ -81,7 +89,7 @@ jobs:
             printf '%s' "$KEYSTORE_BASE64" | tr -d ' \t\r\n' | base64 -d > key.jks
             test -s key.jks
             keytool -list -keystore key.jks -storepass "$STORE_PW" -alias "$ALIAS" >/dev/null
-            echo "Fester Release-Keystore geladen (Alias: $ALIAS)."
+            echo "Fester Release-Keystore geladen."
             echo "signed=true" >> "$GITHUB_OUTPUT"
           else
             echo "::warning::Kein fester Keystore in GitHub Secrets gefunden – es wird ein temporaerer Schluessel erzeugt (Updates koennen nicht drueberinstalliert werden)."
@@ -91,6 +99,8 @@ jobs:
       - name: Run project build.sh & tests
         env:
           ANDROID_JAR: ${{ steps.sdk.outputs.jar }}
+          AAPT2_BIN: ${{ steps.sdk.outputs.aapt2 }}
+          APP_ID: de.micv.rueckdisplay
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_PASS: ${{ secrets.KEY_PASS }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
@@ -98,6 +108,9 @@ jobs:
         run: |
           chmod +x ./build.sh ./test.sh
           ./build.sh
+          if [ -n "$AAPT2_BIN" ]; then
+            echo "Built APK package: $("$AAPT2_BIN" dump packagename ./Rueckdisplay.apk)"
+          fi
           if [ -f ./test.sh ]; then
             ./test.sh
           fi
@@ -120,21 +133,19 @@ jobs:
 
       - name: Build Google Play App Bundle (AAB via aapt2 + bundletool)
         env:
-          ANDROID_JAR: ${{ steps.sdk.outputs.jar }}
+          AAPT2_BIN: ${{ steps.sdk.outputs.aapt2 }}
           VERSION_NAME: ${{ steps.ver.outputs.name }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_PASS: ${{ secrets.KEY_PASS }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          AAPT2_BIN="$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" -name aapt2 2>/dev/null | sort -V | tail -n 1 || true)"
-          if [ -z "$AAPT2_BIN" ]; then
+          if [ -z "$AAPT2_BIN" ] || [ ! -x "$AAPT2_BIN" ]; then
             echo "::warning::aapt2 nicht gefunden – AAB wird uebersprungen."
             exit 0
           fi
-          rm -rf out/aab && mkdir -p out/aab/base/dex out/aab/base/manifest out/aab/base/assets
-          "$AAPT2_BIN" compile --dir res -o out/aab/res.zip
-          "$AAPT2_BIN" link --proto-format -o out/aab/linked.apk             -I "$ANDROID_JAR"             --manifest out/AndroidManifest.xml             -A assets             -R out/aab/res.zip             --auto-add-overlay
+          rm -rf out/aab && mkdir -p out/aab/base/dex out/aab/base/manifest out/aab/base/assets play-bundles
+          "$AAPT2_BIN" convert --output-format proto -o out/aab/linked.apk out/base-res.apk
           unzip -qo out/aab/linked.apk -d out/aab/unpacked
           cp out/aab/unpacked/AndroidManifest.xml out/aab/base/manifest/AndroidManifest.xml
           cp out/aab/unpacked/resources.pb out/aab/base/resources.pb
@@ -142,32 +153,37 @@ jobs:
           [ -d out/aab/unpacked/assets ] && cp -r out/aab/unpacked/assets/. out/aab/base/assets/
           cp out/classes.dex out/aab/base/dex/classes.dex
           (cd out/aab/base && zip -qr ../base.zip .)
-          curl -fsSL -o out/aab/bundletool.jar             "https://github.com/google/bundletool/releases/download/1.17.2/bundletool-all-1.17.2.jar"
-          AAB_OUT="release-assets/Rueckdisplay-Mod_v${VERSION_NAME}.aab"
+          curl -fsSL -o out/aab/bundletool.jar \
+            "https://github.com/google/bundletool/releases/download/1.17.2/bundletool-all-1.17.2.jar"
+          AAB_OUT="play-bundles/Rueckdisplay-Mod_v${VERSION_NAME}.aab"
           java -jar out/aab/bundletool.jar build-bundle --modules=out/aab/base.zip --output="$AAB_OUT"
           STORE_PW="${KEYSTORE_PASSWORD:-$KEY_PASS}"
           ALIAS="${KEY_ALIAS:-k}"
           KEY_PW="${KEY_PASSWORD:-$STORE_PW}"
           if [ -f key.jks ] && [ -n "$STORE_PW" ]; then
-            jarsigner -sigalg SHA256withRSA -digestalg SHA-256               -keystore key.jks -storepass "$STORE_PW" -keypass "$KEY_PW"               "$AAB_OUT" "$ALIAS"
+            jarsigner -sigalg SHA256withRSA -digestalg SHA-256 \
+              -keystore key.jks -storepass "$STORE_PW" -keypass "$KEY_PW" \
+              "$AAB_OUT" "$ALIAS"
             echo "Signiertes AAB erzeugt: $AAB_OUT"
           fi
-          ls -lh release-assets/
+          ls -lh release-assets/ play-bundles/
 
-      - name: Upload APK & AAB as workflow artifact
+      - name: Upload APK as workflow artifact
         uses: actions/upload-artifact@v5
         with:
-          name: Rueckdisplay-Mod-APK-and-AAB
-          path: |
-            release-assets/*.apk
-            release-assets/*.aab
+          name: Rueckdisplay-Mod-APK
+          path: release-assets/*.apk
 
-      - name: Upload APK & AAB to Tag Release
+      - name: Upload Google Play AAB as workflow artifact (only in Actions, not public Release)
+        uses: actions/upload-artifact@v5
+        with:
+          name: Rueckdisplay-Mod-Play-AAB
+          path: play-bundles/*.aab
+
+      - name: Upload APK to Tag Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          files: |
-            release-assets/*.apk
-            release-assets/*.aab
+          files: release-assets/*.apk
