@@ -27,7 +27,8 @@ public class LangTest {
             scenes.add(s.title());
             for (String file : new String[]{s.file, "p_" + s.id + ".jpg"}) if (!new java.io.File("assets/" + file).isFile()) check("Datei fehlt: " + file, false);
         }
-        check(language + scenes.size() + " verschiedene Szenen, jede mit Seite und Bild", scenes.size() == 12 && !scenes.contains(""));
+        int expectedBuiltins = ((Scene[]) f.get(null)).length;
+        check(language + scenes.size() + " verschiedene Szenen, jede mit Seite und Bild", scenes.size() == expectedBuiltins && expectedBuiltins >= 12 && !scenes.contains(""));
     }
 
     public static void main(String[] a) throws Exception {
