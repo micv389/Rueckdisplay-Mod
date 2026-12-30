@@ -9,17 +9,16 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 /**
- * Aussehen der Uhr: ob sie zu sehen ist, Schrift, Farbe, Größe, Datum und Lage. Gewählt wird es für alle Hauptscreens
- * gemeinsam (einzelne Einstellungen) oder für einen allein (Eintrag in "looks", "on" sagt, ob er gilt).
+ * Aussehen der Uhr: ob sie zu sehen ist, Schrift, Farbe, Größe, Datum, 3x3-Position, Sekunden,
+ * Akku-Anzeige und Wetter-Zeile. Gewählt wird es für alle Hauptscreens gemeinsam oder für einen allein.
  */
 final class Look {
     static final int PLAIN = 0, GLOW = 1, LINE = 2, GHOST = 3;
 
-    /** Eine Schrift zur Auswahl. Dateien liegen in assets/schriften oder, mit ganzem Pfad, bei den eigenen. null: Schrift des Handys. */
     static final class Style {
         final String id, time, date;
         private final String de, en;
-        final float big, small; // Ausgleich: Bei gleicher Schriftgröße fallen Schriften verschieden groß aus
+        final float big, small;
         final int effect;
         Style(String id, String de, String en, String time, String date, float big, float small, int effect) {
             this.id = id; this.de = de; this.en = en; this.time = time; this.date = date; this.big = big; this.small = small; this.effect = effect;
@@ -42,28 +41,57 @@ final class Look {
         new Style("kontur", "Kontur", "Outline", "kraeftig", "text", 1, .96f, LINE),
     };
 
-    static final int AUTO = 0; // passend zum Hintergrund
+    static final int AUTO = 0;
     static final int[] INKS = {Ink.WHITE, 0xFFFFE8C8, 0xFFFFCB52, 0xFFFFA061, 0xFFFF7F78, 0xFFFF9ED6, 0xFFC6A8FF, 0xFF90D4FF, 0xFF7FF0C8, 0xFFC9F26B};
     static String[] inkNames() { return Lang.list("Weiß|Creme|Gold|Orange|Koralle|Rosa|Flieder|Eisblau|Mint|Limette", "White|Cream|Gold|Orange|Coral|Pink|Lilac|Ice blue|Mint|Lime"); }
     static final float[] SIZES = {.8f, 1, 1.22f};
     static String[] sizeNames() { return Lang.list("Klein|Mittel|Groß", "Small|Medium|Large"); }
     static String[] dateNames() { return Lang.list("Normal|Lang|Kurz|Ohne", "Normal|Long|Short|None"); }
     static String[] posNames() { return Lang.list("Je nach Szene|Oben|Unten", "Per scene|Top|Bottom"); }
+    static String[] anchorNames() {
+        return Lang.list(
+            "Automatisch|Oben links|Oben Mitte|Oben rechts|Mitte links|Mitte|Mitte rechts|Unten links|Unten Mitte|Unten rechts",
+            "Auto|Top left|Top center|Top right|Center left|Center|Center right|Bottom left|Bottom center|Bottom right"
+        );
+    }
     static final int LONG = 1, SHORT = 2, NONE = 3;
 
-    final boolean show;
+    final boolean show, seconds, battery, weather;
     final Style style;
-    final int ink, size, date, pos;
+    final int ink, size, date, pos, anchor;
 
     Look(boolean show, Style style, int ink, int size, int date, int pos) {
-        this.show = show; this.style = style; this.ink = ink; this.size = Math.max(0, Math.min(2, size)); this.date = date; this.pos = pos;
+        this(show, style, ink, size, date, pos, 0, false, false, false);
+    }
+
+    Look(boolean show, Style style, int ink, int size, int date, int pos, int anchor, boolean seconds, boolean battery, boolean weather) {
+        this.show = show;
+        this.style = style;
+        this.ink = ink;
+        this.size = Math.max(0, Math.min(2, size));
+        this.date = date;
+        this.pos = pos;
+        this.anchor = Math.max(0, Math.min(9, anchor));
+        this.seconds = seconds;
+        this.battery = battery;
+        this.weather = weather;
     }
 
     static Look of(Context c, Scene s) {
         SharedPreferences p = App.prefs(c);
         JSONObject own = all(p).optJSONObject(s.id), o = own != null && own.optBoolean("on") ? own : new JSONObject();
-        return new Look(o.optBoolean("clock", p.getBoolean("clock", true)), style(c, o.optString("look", p.getString("look", ""))), o.optInt("ink", p.getInt("ink", Ink.WHITE)),
-                o.optInt("size", p.getInt("size", 1)), o.optInt("date", p.getInt("date", 0)), o.optInt("pos", p.getInt("pos", 0)));
+        return new Look(
+                o.optBoolean("clock", p.getBoolean("clock", true)),
+                style(c, o.optString("look", p.getString("look", ""))),
+                o.optInt("ink", p.getInt("ink", Ink.WHITE)),
+                o.optInt("size", p.getInt("size", 1)),
+                o.optInt("date", p.getInt("date", 0)),
+                o.optInt("pos", p.getInt("pos", 0)),
+                o.optInt("anchor", p.getInt("anchor", 0)),
+                o.optBoolean("seconds", p.getBoolean("seconds", false)),
+                o.optBoolean("battery", p.getBoolean("battery", false)),
+                o.optBoolean("weather", p.getBoolean("weather", false))
+        );
     }
     private static JSONObject all(SharedPreferences p) {
         try { return new JSONObject(p.getString("looks", "{}")); } catch (JSONException e) { return new JSONObject(); }
@@ -74,26 +102,27 @@ final class Look {
         return STYLES[0];
     }
 
-    /** Sieht dieser Hauptscreen anders aus als die übrigen? */
     static boolean single(Context c, Scene s) {
         JSONObject o = all(App.prefs(c)).optJSONObject(s.id);
         return o != null && o.optBoolean("on");
     }
-    /** Eigenes Aussehen ein oder aus. Beim ersten Mal beginnt es mit dem gemeinsamen, danach ist es wieder so, wie es zuletzt war. */
     static void single(Context c, Scene s, boolean on) {
         SharedPreferences p = App.prefs(c);
         JSONObject all = all(p), o = all.optJSONObject(s.id);
         try {
             if (o == null) {
                 Look l = of(c, s);
-                all.put(s.id, o = new JSONObject().put("clock", l.show).put("look", l.style.id).put("ink", l.ink).put("size", l.size).put("date", l.date).put("pos", l.pos));
+                all.put(s.id, o = new JSONObject()
+                        .put("clock", l.show).put("look", l.style.id).put("ink", l.ink)
+                        .put("size", l.size).put("date", l.date).put("pos", l.pos)
+                        .put("anchor", l.anchor).put("seconds", l.seconds)
+                        .put("battery", l.battery).put("weather", l.weather));
             }
             o.put("on", on);
         } catch (JSONException e) { return; }
         p.edit().putString("looks", all.toString()).apply();
     }
 
-    /** Ändert das Aussehen dort, wo es für diesen Hauptscreen gerade herkommt. */
     static void put(Context c, Scene s, String key, Object v) {
         SharedPreferences p = App.prefs(c);
         JSONObject all = all(p), o = all.optJSONObject(s.id);
@@ -106,7 +135,6 @@ final class Look {
         else e.putString(key, (String) v);
         e.apply();
     }
-    /** Hauptscreens mit diesem Anfang der Kennung sind weg, ihr Aussehen auch. */
     static void forget(Context c, String id) {
         JSONObject all = all(App.prefs(c));
         for (String s : ids(all)) if (s.startsWith(id)) all.remove(s);
@@ -120,7 +148,10 @@ final class Look {
 
     boolean auto() { return ink == AUTO; }
     float scale() { return SIZES[size]; }
-    /** scene: Wo die Szene ihre Uhr haben möchte, damit sie das Motiv nicht verdeckt. */
-    boolean top(boolean scene) { return pos == 0 ? scene : pos == 1; }
+    boolean top(boolean scene) {
+        if (anchor >= 1 && anchor <= 3) return true;
+        if (anchor >= 7 && anchor <= 9) return false;
+        return pos == 0 ? scene : pos == 1;
+    }
     String pattern() { return date == LONG ? "EEEEdMMMM" : date == SHORT ? "ddMM" : "EEEdMMMM"; }
 }
