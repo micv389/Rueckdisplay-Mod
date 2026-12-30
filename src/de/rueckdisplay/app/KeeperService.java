@@ -36,6 +36,12 @@ public class KeeperService extends Service implements DisplayManager.DisplayList
         litAt = 0;
     }};
     private final Runnable tick = new Runnable() { public void run() { if (!stopping) brain.tick(); }};
+    private final Runnable bgPeriodic = new Runnable() { public void run() {
+        if (stopping) return;
+        UpdateCheck.check(KeeperService.this, false, null);
+        if (WeatherStore.configured(KeeperService.this)) WeatherStore.refresh(KeeperService.this, false, null);
+        App.MAIN.postDelayed(this, 30L * 60L * 1000L);
+    }};
     private final BroadcastReceiver receiver = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) {
             if (Intent.ACTION_USER_PRESENT.equals(i.getAction())) { brain.onUnlock(); return; }
@@ -71,6 +77,7 @@ public class KeeperService extends Service implements DisplayManager.DisplayList
         IntentFilter f = new IntentFilter(Intent.ACTION_USER_PRESENT);
         f.addAction(Intent.ACTION_CLOSE_SYSTEM_DIALOGS);
         registerReceiver(receiver, f);
+        App.MAIN.postDelayed(bgPeriodic, 15000L);
     }
 
     @Override public int onStartCommand(Intent i, int flags, int id) {
@@ -238,6 +245,7 @@ public class KeeperService extends Service implements DisplayManager.DisplayList
         unregisterReceiver(receiver);
         App.MAIN.removeCallbacks(tick);
         App.MAIN.removeCallbacks(missing);
+        App.MAIN.removeCallbacks(bgPeriodic);
         if (instance == this) instance = null;
         super.onDestroy();
     }
