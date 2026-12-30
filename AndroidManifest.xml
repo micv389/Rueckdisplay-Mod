@@ -19,32 +19,32 @@
     <intent><action android:name="android.media.browse.MediaBrowserService"/></intent>
     <!-- /Musik -->
   </queries>
-  <application android:name=".App" android:label="@string/app_name" android:icon="@mipmap/icon" android:allowBackup="false"
+  <application android:name="de.rueckdisplay.app.App" android:label="@string/app_name" android:icon="@mipmap/icon" android:allowBackup="false"
       android:hardwareAccelerated="true" android:usesCleartextTraffic="true" android:theme="@style/App">
     <meta-data android:name="miui.rear.policy" android:value="1"/>
-    <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask" android:screenOrientation="portrait">
+    <activity android:name="de.rueckdisplay.app.MainActivity" android:exported="true" android:launchMode="singleTask" android:screenOrientation="portrait">
       <intent-filter>
         <action android:name="android.intent.action.MAIN"/>
         <category android:name="android.intent.category.LAUNCHER"/>
       </intent-filter>
     </activity>
-    <activity android:name=".ClockActivity" android:exported="false" android:screenOrientation="portrait"/>
-    <activity android:name=".PreviewActivity" android:exported="false" android:screenOrientation="portrait"/>
-    <activity android:name=".CrashActivity" android:exported="false" android:screenOrientation="portrait"/>
-    <activity android:name=".RearActivity" android:exported="true" android:excludeFromRecents="true"
-        android:launchMode="singleInstance" android:taskAffinity="de.rueckdisplay.app.rear"
+    <activity android:name="de.rueckdisplay.app.ClockActivity" android:exported="false" android:screenOrientation="portrait"/>
+    <activity android:name="de.rueckdisplay.app.PreviewActivity" android:exported="false" android:screenOrientation="portrait"/>
+    <activity android:name="de.rueckdisplay.app.CrashActivity" android:exported="false" android:screenOrientation="portrait"/>
+    <activity android:name="de.rueckdisplay.app.RearActivity" android:exported="true" android:excludeFromRecents="true"
+        android:launchMode="singleInstance" android:taskAffinity="de.micv.rueckdisplay.rear"
         android:theme="@android:style/Theme.Translucent.NoTitleBar.Fullscreen">
       <meta-data android:name="miui.rear.policy" android:value="1"/>
     </activity>
-    <service android:name=".KeeperService" android:exported="false" android:foregroundServiceType="dataSync"/>
+    <service android:name="de.rueckdisplay.app.KeeperService" android:exported="false" android:foregroundServiceType="dataSync"/>
     <!-- Musik: Diesen Abschnitt baut build.sh nur mit dem Zusatz "musik" ein -->
-    <service android:name=".Inbox" android:label="@string/inbox" android:exported="true"
+    <service android:name="de.rueckdisplay.app.Inbox" android:label="@string/inbox" android:exported="true"
         android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
       <intent-filter><action android:name="android.service.notification.NotificationListenerService"/></intent-filter>
     </service>
     <!-- /Musik -->
-    <receiver android:name=".ClockReceiver" android:exported="false"/>
-    <receiver android:name=".BootReceiver" android:exported="true">
+    <receiver android:name="de.rueckdisplay.app.ClockReceiver" android:exported="false"/>
+    <receiver android:name="de.rueckdisplay.app.BootReceiver" android:exported="true">
       <intent-filter>
         <action android:name="android.intent.action.BOOT_COMPLETED"/>
         <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
