@@ -1,5 +1,23 @@
 # Verlauf / Changelog
 
+## v1.31 (30.12.2026)
+
+### Deutsch
+- **Automatische Geräte- & Display-Anpassung (17 Pro, 17 Pro Max, 18 Pro, 18 Pro Max):** Neue `RearDevice`-Erkennung liest reale Display-Auflösung und Kamera-Cutout dynamisch aus (statt fest `976×596` / `30,3 %`) und passt Web-Safe-Area, Picker, Karten, Uhr und HTML-Szenen automatisch an das erkannte Gerät an – komplett ohne Shizuku.
+- **Countdown-Szene & Countdown-Manager integriert:** Responsives `s_countdown.html` fest in der App enthalten inkl. eigener Verwaltung direkt unter der Szene (Hinzufügen, Bearbeiten mit Datums-/Uhrzeit-Picker, Jährlich-Schalter, 8 Farben, Sortieren `↑/↓`, Löschen) und sofortiger Live-Aktualisierung.
+- **Wetter-Szene & Wetter-Zeile (Open-Meteo ohne GPS-Zwang):** Neue `s_weather.html`-Szene mit dynamischem Himmel & 4-Stunden-Vorhersage sowie optionale Wetter-Zeile unter der Uhr (einfach per Ortsnamen im Menü einstellbar, °C/°F) plus **Lavalampe** fest integriert.
+- **Erweiterte Uhr & Lade-Anzeige:** Neues randgenaues **3×3-Positionsraster**, optionale **Sekunden**, **Akku-Symbol mit Prozent & Ladeleistung** über der Uhr sowie kompakte 5-Sekunden-**Lade-Pille** beim Anstecken.
+- **Frei belegbare 4-Wege-Wischgesten:** Links, Rechts, Hoch und Runter lassen sich im Zahnrad-Menü frei belegen (*Kamera, Nächste/Vorherige Szene, Screen-Wechsler, Display abdunkeln/AOD, Xiaomi-Anzeige* oder *Aus*); WebView-Long-Click sauber unterdrückt.
+- **Ruhezeit, Akku-Untergrenze, 6h-Update-Check & JSON-Backup:** Nacht-Ruhezeit (AOD aus), Akku-Untergrenze, automatischer 6-Stunden-Hintergrund-Update-Check im `KeeperService` sowie Backup-Export/-Import per Zwischenablage.
+
+### English
+- **Dynamic 4-device & display adaptation (17 Pro, 17 Pro Max, 18 Pro, 18 Pro Max):** New `RearDevice` helper dynamically reads rear display dimensions and camera cutout insets (replacing hardcoded `976×596` / `30.3%`) across web safe-area, picker, cards, clock, and HTML scenes — zero Shizuku required.
+- **Built-in Countdown scene & manager:** Bundled responsive `s_countdown.html` with an inline Countdown manager (add, edit via date/time pickers, yearly repeat, 8 colors, reorder `↑/↓`, delete) and instant live sync.
+- **Weather scene & clock weather line (Open-Meteo, no GPS required):** Added animated `s_weather.html` with 4-hour forecast, optional clock weather line (°C/°F via city search), and bundled **Lava lamp**.
+- **Upgraded clock & charging pill:** Edge-safe 3×3 anchor grid, optional seconds, battery icon with percentage & wattage, and a 5s charging pill on plug-in.
+- **Configurable 4-way rear gestures:** Assign Left, Right, Up, and Down swipes freely in Settings (*Camera, Next/Prev scene, Switcher, Dim/AOD, Xiaomi screen,* or *Off*) with cleaner WebView long-press handling.
+- **Quiet hours, low-battery AOD cutoff, 6h update check & JSON backup:** Nightly quiet hours, low-battery AOD cutoff, periodic background update checks in `KeeperService`, and clipboard JSON export/import.
+
 ## v1.30 (29.12.2026)
 
 ### Deutsch
