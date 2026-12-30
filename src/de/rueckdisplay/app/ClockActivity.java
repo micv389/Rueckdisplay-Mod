@@ -5,6 +5,7 @@ import android.content.Intent;
 import android.graphics.Bitmap;
 import android.net.Uri;
 import android.os.Bundle;
+import android.view.Gravity;
 import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -95,12 +96,28 @@ public class ClockActivity extends Page {
 
         choice(t("Größe", "Size"), "size", Look.sizeNames());
         choice(t("Datum", "Date"), "date", Look.dateNames());
-        if (App.rotation(this) % 180 == 0) choice(t("Position", "Position"), "pos", Look.posNames()); // hochkant bestimmen die Kameras die Seite
+        if (App.rotation(this) % 180 == 0) {
+            buildAnchorGrid();
+        }
 
         head(t("Anzeigen", "Show"));
         LinearLayout l = tile();
         final Toggle show = check(l, t("Uhrzeit und Datum", "Time and date"), null, false, new Flip() { public void to(boolean on) { put("clock", on); }});
-        marks.add(new Set() { public void now(Look x) { show.set(x.show); }});
+        final Toggle secT = check(l, t("Sekunden anzeigen", "Show seconds"), t("Nur im Wachzustand (gedimmt jede Minute)", "Awake only (updates per minute while dimmed)"), false, new Flip() { public void to(boolean on) { put("seconds", on); }});
+        final Toggle batT = check(l, t("Akku & Prozent", "Battery & percentage"), t("Zeigt Akkustand & Ladeleistung über der Uhr", "Shows battery level & wattage above the clock"), false, new Flip() { public void to(boolean on) { put("battery", on); }});
+        String wNote = WeatherStore.configured(this)
+                ? (t("Aktiver Ort: ", "Active city: ") + WeatherStore.cityLabel(this))
+                : t("Ort unter Zahnrad → Wetter festlegen", "Set city under Gear → Weather");
+        final Toggle wT = check(l, t("Wetter-Zeile", "Weather line"), wNote, false, new Flip() { public void to(boolean on) {
+            put("weather", on);
+            if (on && WeatherStore.configured(ClockActivity.this)) WeatherStore.refresh(ClockActivity.this, false, null);
+        }});
+        marks.add(new Set() { public void now(Look x) {
+            show.set(x.show);
+            secT.set(x.seconds);
+            batT.set(x.battery);
+            wT.set(x.weather);
+        }});
         check(l, t("Auch im gedimmten Zustand", "Also while dimmed"), t("Gilt immer für alle Hauptscreens", "Always applies to all scenes"), "aod", true);
         View end = new View(this);
         root.addView(end, new LinearLayout.LayoutParams(-1, dp(36)));
@@ -109,6 +126,54 @@ public class ClockActivity extends Page {
         head(title);
         final Choice c = add(new Choice(this, names, names, new Choice.Pick() { public void at(int i) { put(key, i); }}), 14);
         marks.add(new Set() { public void now(Look l) { c.set(key.equals("size") ? l.size : key.equals("date") ? l.date : l.pos); }});
+    }
+
+    private void buildAnchorGrid() {
+        head(t("Position (3×3, randgenau)", "Position (3×3, edge-safe)"));
+        final String[] names = Look.anchorNames();
+        final TextView[] btns = new TextView[10];
+        LinearLayout box = tile();
+        box.setPadding(dp(12), dp(12), dp(12), dp(12));
+
+        // Zeile 0: Automatisch (Szene bestimmt Oben/Unten)
+        btns[0] = anchorChip(names[0], 0);
+        box.addView(btns[0], new LinearLayout.LayoutParams(-1, dp(42)));
+
+        // 3x3 Raster (1..9)
+        int gap = dp(8);
+        for (int r = 0; r < 3; r++) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-1, -2);
+            rp.topMargin = gap;
+            for (int col = 0; col < 3; col++) {
+                int idx = 1 + r * 3 + col;
+                btns[idx] = anchorChip(names[idx], idx);
+                LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(0, dp(44), 1f);
+                if (col > 0) bp.leftMargin = gap;
+                row.addView(btns[idx], bp);
+            }
+            box.addView(row, rp);
+        }
+
+        marks.add(new Set() { public void now(Look l) {
+            int cur = l.anchor;
+            for (int i = 0; i < btns.length; i++) {
+                boolean active = (i == cur);
+                btns[i].setTextColor(active ? Ui.BLACK : Ui.TEXT);
+                btns[i].setBackground(Ui.plate(active ? Ui.TEXT : Ui.LINE, dp(12)));
+            }
+        }});
+    }
+
+    private TextView anchorChip(String label, final int anchorIdx) {
+        TextView tv = Ui.label(this, label, 12, Ui.TEXT, Fonts.bold(this));
+        tv.setGravity(Gravity.CENTER);
+        tv.setSingleLine(true);
+        tv.setPadding(dp(6), dp(6), dp(6), dp(6));
+        tv.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { put("anchor", anchorIdx); }});
+        Ui.press(tv);
+        return tv;
     }
 
     private void put(String key, Object v) { Look.put(this, scene, key, v); changed(key); }
