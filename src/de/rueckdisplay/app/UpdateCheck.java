@@ -33,7 +33,8 @@ final class UpdateCheck {
     private static final String K_URL = "release_url";
     private static final String K_DISMISSED = "dismissed_tag";
     private static final String K_NOTIFIED = "notified_tag";
-    private static final long CHECK_INTERVAL_MS = 6L * 60L * 60L * 1000L;
+    private static final String K_ETAG = "release_etag";
+    private static final long CHECK_INTERVAL_MS = 30L * 60L * 1000L;
     private static final String CHANNEL_ID = "updates";
     private static final int NOTIFICATION_ID = 2;
 
@@ -78,6 +79,10 @@ final class UpdateCheck {
         } catch (Throwable ignored) {}
     }
 
+    static void clearDismissed(Context c) {
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(K_DISMISSED).apply();
+    }
+
     static void check(final Context context, final boolean force, final Callback cb) {
         final Context app = context.getApplicationContext();
         SharedPreferences p = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
@@ -93,11 +98,19 @@ final class UpdateCheck {
         Thread th = new Thread(new Runnable() { public void run() {
             State res;
             try {
-                Release r = fetch();
-                save(app, r);
+                SharedPreferences sp = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+                String oldEtag = sp.getString(K_ETAG, null);
+                FetchResult fr = fetch(oldEtag);
+                if (fr.notModified) {
+                    sp.edit().putLong(K_CHECKED_AT, System.currentTimeMillis()).apply();
+                } else {
+                    save(app, fr.release, fr.etag);
+                }
+                if (force) clearDismissed(app);
                 res = state(app);
-                if (res.hasNewer()) notifyIfNew(app, r, false);
-                App.log("Update-Check: " + r.tag + (res.hasNewer() ? " (neu verfügbar)" : " (aktuell)"));
+                if (res.hasNewer()) notifyIfNew(app, res.release, false);
+                String logTag = res.release != null ? res.release.tag : "-";
+                App.log("Update-Check: " + logTag + (fr.notModified ? " (304 unverändert)" : "") + (res.hasNewer() ? " (neu verfügbar)" : " (aktuell)"));
             } catch (Throwable t) {
                 String msg = t.getMessage();
                 if (msg == null || msg.trim().isEmpty()) {
@@ -116,7 +129,16 @@ final class UpdateCheck {
         th.start();
     }
 
-    private static Release fetch() throws Exception {
+    private static final class FetchResult {
+        final boolean notModified;
+        final Release release;
+        final String etag;
+        FetchResult(boolean notModified, Release release, String etag) {
+            this.notModified = notModified; this.release = release; this.etag = etag;
+        }
+    }
+
+    private static FetchResult fetch(String etag) throws Exception {
         HttpURLConnection conn = (HttpURLConnection) new URL(API_URL).openConnection();
         conn.setConnectTimeout(10000);
         conn.setReadTimeout(15000);
@@ -124,18 +146,25 @@ final class UpdateCheck {
         conn.setRequestProperty("Accept", "application/vnd.github+json");
         conn.setRequestProperty("X-GitHub-Api-Version", "2022-11-28");
         conn.setRequestProperty("User-Agent", "Rueckdisplay-Mod/" + MainActivity.VERSION);
+        if (etag != null && !etag.trim().isEmpty()) {
+            conn.setRequestProperty("If-None-Match", etag.trim());
+        }
         try {
             int code = conn.getResponseCode();
+            if (code == 304) {
+                return new FetchResult(true, null, etag);
+            }
             if (code < 200 || code >= 300) {
                 throw new Exception("GitHub HTTP " + code);
             }
+            String newEtag = conn.getHeaderField("ETag");
             InputStream in = conn.getInputStream();
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             byte[] buf = new byte[4096];
             int n;
             while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
             in.close();
-            return parse(new String(out.toByteArray(), "UTF-8"));
+            return new FetchResult(false, parse(new String(out.toByteArray(), "UTF-8")), newEtag);
         } finally {
             conn.disconnect();
         }
@@ -157,14 +186,15 @@ final class UpdateCheck {
         return new Release(tag, name, notes, url);
     }
 
-    private static void save(Context c, Release r) {
-        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+    private static void save(Context c, Release r, String etag) {
+        SharedPreferences.Editor ed = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                 .putLong(K_CHECKED_AT, System.currentTimeMillis())
                 .putString(K_TAG, r.tag)
                 .putString(K_NAME, r.name)
                 .putString(K_NOTES, r.notes)
-                .putString(K_URL, r.url)
-                .apply();
+                .putString(K_URL, r.url);
+        if (etag != null && !etag.trim().isEmpty()) ed.putString(K_ETAG, etag.trim());
+        ed.apply();
     }
 
     private static Release cached(SharedPreferences p) {
