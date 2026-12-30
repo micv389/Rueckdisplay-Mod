@@ -145,7 +145,7 @@ function render() {
     document.getElementById('cond').textContent = isEn ? 'No city set' : 'Kein Ort gesetzt';
     document.getElementById('hilo').textContent = '';
     hBox.style.display = 'block';
-    hBox.innerHTML = '<div class="empty-hint">' + (isEn ? 'Set your city under Settings → Weather' : 'Ort unter Einstellungen → Wetter festlegen') + '</div>';
+    hBox.innerHTML = '<div class="empty-hint">' + (isEn ? 'Set city or location under Settings → Weather' : 'Ort oder Standort unter Einstellungen → Wetter') + '</div>';
     return;
   }
 
