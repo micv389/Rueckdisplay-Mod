@@ -1,6 +1,10 @@
 package de.rueckdisplay.app;
 
 import android.app.Activity;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.graphics.Color;
 import android.hardware.display.DisplayManager;
 import android.os.Bundle;
@@ -43,6 +47,14 @@ public class RearActivity extends Activity {
         @Override public void onDisplayChanged(int id) { if (id == rear && onRear()) dimmer.changed(rearState()); }
     };
     private final Runnable redraw = new Runnable() { public void run() { if (view != null) view.refreshClock(); }};
+    private final BroadcastReceiver powerReceiver = new BroadcastReceiver() {
+        @Override public void onReceive(Context c, Intent i) {
+            if (view != null && App.chargeOverlay(RearActivity.this) && !dimmer.dim()) {
+                view.showCharge(RearDevice.batteryPercent(RearActivity.this), RearDevice.chargingWatts(RearActivity.this));
+            }
+        }
+    };
+    private boolean powerRegistered;
     private float x0, y0;
     private long t0, startedAt;
     private boolean oneFinger, eaten;
@@ -75,6 +87,10 @@ public class RearActivity extends Activity {
         setContentView(root);
         rear = id;
         ((DisplayManager) getSystemService(DISPLAY_SERVICE)).registerDisplayListener(displays, App.MAIN);
+        try {
+            registerReceiver(powerReceiver, new IntentFilter(Intent.ACTION_POWER_CONNECTED));
+            powerRegistered = true;
+        } catch (Throwable ignored) {}
         hint();
         dimmer.changed(rearState());
         KeeperService.onCreatedOnRear(id);
@@ -91,6 +107,9 @@ public class RearActivity extends Activity {
     /** Eine Schriftfarbe ausprobieren, solange der Finger auf dem Farbfeld liegt. */
     static void ink(int color) { if (current != null && current.onRear()) current.view.ink(color); }
     /** Aussehen der Uhr geändert: nur sie neu aufbauen, die Animation läuft weiter. */
+    static void refreshEnv() {
+        if (current != null && current.onRear() && current.view != null) current.view.refreshEnv();
+    }
     static void restyle() {
         if (current == null || !current.onRear()) return;
         current.view.restyle();
@@ -161,7 +180,7 @@ public class RearActivity extends Activity {
     }};
 
     private void openPicker() {
-        int w = root.getWidth(), h = root.getHeight(), cam = App.avoidCamera(this) ? 0 : Math.round(w * .303f);
+        int w = root.getWidth(), h = root.getHeight(), cam = App.avoidCamera(this) ? 0 : Math.round(w * RearDevice.cameraFraction(this));
         boolean turned = App.rotation(this) == 180;
         picker = new Picker(this, w, h, turned ? 0 : cam, turned ? w - cam : w, new Picker.Listener() {
             @Override public void picked(Scene s) {
@@ -223,6 +242,10 @@ public class RearActivity extends Activity {
     @Override protected void onDestroy() {
         super.onDestroy();
         if (current == this) current = null;
+        if (powerRegistered) {
+            powerRegistered = false;
+            try { unregisterReceiver(powerReceiver); } catch (Throwable ignored) {}
+        }
         if (view != null) { // auch die gerade ausgeblendeten schließen
             ((DisplayManager) getSystemService(DISPLAY_SERVICE)).unregisterDisplayListener(displays);
             App.MAIN.removeCallbacks(redraw);
@@ -238,23 +261,27 @@ public class RearActivity extends Activity {
         if (a == MotionEvent.ACTION_DOWN) {
             x0 = e.getX(); y0 = e.getY(); t0 = e.getEventTime(); oneFinger = true; eaten = false;
             if (view != null) { dimmer.touched(rearState()); KeeperService.onTouched(); }
-            if (picker == null && view != null) App.MAIN.postDelayed(longPress, 480);
+            if (picker == null && view != null) App.MAIN.postDelayed(longPress, 420);
         } else if (a == MotionEvent.ACTION_POINTER_DOWN) oneFinger = false;
-        if (a != MotionEvent.ACTION_DOWN && (a != MotionEvent.ACTION_MOVE || Math.abs(e.getX() - x0) > 26 || Math.abs(e.getY() - y0) > 26))
+        if (a != MotionEvent.ACTION_DOWN && (a != MotionEvent.ACTION_MOVE || Math.abs(e.getX() - x0) > 48 || Math.abs(e.getY() - y0) > 48))
             App.MAIN.removeCallbacks(longPress);
         if (eaten) return true;
         if (picker != null) picker.touched();
         if (a == MotionEvent.ACTION_UP && oneFinger && view != null) {
             View w = getWindow().getDecorView();
-            int s = Rules.swipe(x0, y0, e.getX(), e.getY(), e.getEventTime() - t0, w.getWidth(), w.getHeight());
-            boolean allowOther = (picker != null) || !App.lockXiaomi(this);
-            if ((s == Rules.OTHER && allowOther) || (s == Rules.SIDE && picker == null)) {
-                MotionEvent c = MotionEvent.obtain(e);
-                c.setAction(MotionEvent.ACTION_CANCEL);
-                super.dispatchTouchEvent(c);
-                c.recycle();
-                if (picker != null) closePicker(); else KeeperService.swiped(s);
+            int dir = Rules.direction(x0, y0, e.getX(), e.getY(), e.getEventTime() - t0, w.getWidth(), w.getHeight());
+            if (picker != null && (dir == Rules.DIR_UP || dir == Rules.DIR_DOWN)) {
+                cancelDispatch(e);
+                closePicker();
                 return true;
+            }
+            if (picker == null && dir != Rules.DIR_NONE) {
+                String act = gestureActionFor(dir);
+                if (!App.G_NONE.equals(act)) {
+                    cancelDispatch(e);
+                    runGestureAction(act);
+                    return true;
+                }
             }
         }
         return super.dispatchTouchEvent(e);
@@ -264,8 +291,42 @@ public class RearActivity extends Activity {
      * Wer ganz am rechten Rand zu wischen beginnt, löst HyperOS' Zurück-Geste aus. Auf der Animation
      * heißt das auch "Kamera". Kurz nach dem Erscheinen nicht: Damit wurde dann die Kamera geschlossen.
      */
+    private void cancelDispatch(MotionEvent e) {
+        MotionEvent c = MotionEvent.obtain(e);
+        c.setAction(MotionEvent.ACTION_CANCEL);
+        super.dispatchTouchEvent(c);
+        c.recycle();
+    }
+
+    private String gestureActionFor(int dir) {
+        if (dir == Rules.DIR_RIGHT) return App.gestureRight(this);
+        if (dir == Rules.DIR_LEFT) return App.gestureLeft(this);
+        if (dir == Rules.DIR_UP) return App.gestureUp(this);
+        if (dir == Rules.DIR_DOWN) return App.gestureDown(this);
+        return App.G_NONE;
+    }
+
+    private void runGestureAction(String act) {
+        if (App.G_CAMERA.equals(act)) {
+            KeeperService.swiped(Rules.SIDE);
+        } else if (App.G_XIAOMI.equals(act)) {
+            KeeperService.swiped(Rules.OTHER);
+        } else if (App.G_PICKER.equals(act)) {
+            openPicker();
+        } else if (App.G_NEXT.equals(act) || App.G_PREV.equals(act)) {
+            Scene.step(this, App.G_NEXT.equals(act) ? 1 : -1);
+            reload();
+            if (MainActivity.onScene != null) MainActivity.onScene.run();
+        } else if (App.G_SLEEP.equals(act)) {
+            if (view != null) { dimmer.changed(Dimmer.DOZE); }
+        }
+    }
+
     @Override public void onBackPressed() {
         if (picker != null) { closePicker(); return; }
-        if (!App.lockXiaomi(this) && view != null && started && SystemClock.elapsedRealtime() - startedAt > 2000) KeeperService.swiped(Rules.SIDE);
+        if (view != null && started && SystemClock.elapsedRealtime() - startedAt > 2000) {
+            String leftAct = App.gestureLeft(this);
+            if (!App.G_NONE.equals(leftAct)) runGestureAction(leftAct);
+        }
     }
 }
