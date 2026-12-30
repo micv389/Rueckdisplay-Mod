@@ -1,5 +1,17 @@
 # Verlauf / Changelog
 
+## v1.32 (30.12.2026)
+
+### Deutsch
+- **Optionale Standortabfrage fürs Wetter (Manuell / Auto-Standort):** Im Dialog **Wetter & Standort** lässt sich jetzt direkt zwischen **Manuell** (Ortsname wie bisher, ganz ohne Standort-Berechtigung) und **Auto-Standort** (optional per `ACCESS_COARSE_LOCATION`, Stadt-Genauigkeit) umschalten.
+  - Der automatische Modus liest zuerst den letzten bekannten Standort und fragt bei Bedarf einmalig eine frische Position ab; den Ortsnamen ermittelt die App lokal über Androids `Geocoder` (Fallback: *Aktueller Standort*).
+  - Manuelle Orte und automatischer Standort werden getrennt gespeichert; fällt die Standortabfrage aus, springt die App sauber auf einen gespeicherten manuellen Ort zurück.
+
+### English
+- **Optional automatic location for Weather (Manual / Auto location):** Added a **Manual / Auto location** toggle in **Weather & location**. Manual city search continues to work with zero location permission, while optional auto mode uses `ACCESS_COARSE_LOCATION` (city-level only).
+  - Reuses the freshest cached fix first and requests a single update only when needed; resolves city names locally via Android `Geocoder` (falling back to *Current location*).
+  - Keeps manual city and auto-location stored separately, cleanly falling back to a saved manual city if location services are unavailable.
+
 ## v1.31 (30.12.2026)
 
 ### Deutsch
