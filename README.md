@@ -1,5 +1,8 @@
 <div align="center">
 
+![Backdisplay Titelbanner](assets/banner-backdisplay.jpg)
+
+
 # Rueckdisplay-Mod — Rückdisplay-App ohne Shizuku
 
 **[Deutsch](README.md)** · **[English](README.en.md)**
