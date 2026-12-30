@@ -1,8 +1,13 @@
 package de.rueckdisplay.app;
 
 import android.app.Application;
+import android.app.Notification;
+import android.app.Service;
+import android.content.BroadcastReceiver;
 import android.content.Context;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
+import android.os.Build;
 import android.hardware.display.DisplayManager;
 import android.os.Handler;
 import android.os.Looper;
@@ -71,6 +76,30 @@ public final class App extends Application {
         DisplayMetrics m = new DisplayMetrics();
         d.getRealMetrics(m);
         return "Display " + d.getDisplayId() + " (" + m.widthPixels + "x" + m.heightPixels + ", Status " + d.getState() + ")";
+    }
+
+    /** Registriert System-Broadcasts Android-14/15-konform mit RECEIVER_EXPORTED (ohne Compile-SDK-Zwang). */
+    static void registerSystemReceiver(Context c, BroadcastReceiver r, IntentFilter f) {
+        if (Build.VERSION.SDK_INT >= 33) {
+            try {
+                Context.class.getMethod("registerReceiver", BroadcastReceiver.class, IntentFilter.class, int.class)
+                        .invoke(c, r, f, 2); // Context.RECEIVER_EXPORTED
+                return;
+            } catch (Throwable ignored) {}
+        }
+        c.registerReceiver(r, f);
+    }
+
+    /** Startet den Vordergrunddienst Android-14/15-konform mit FOREGROUND_SERVICE_TYPE_DATA_SYNC (1). */
+    static void startForegroundDataSync(Service s, int id, Notification n) {
+        if (Build.VERSION.SDK_INT >= 34) {
+            try {
+                Service.class.getMethod("startForeground", int.class, Notification.class, int.class)
+                        .invoke(s, id, n, 1); // ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+                return;
+            } catch (Throwable ignored) {}
+        }
+        s.startForeground(id, n);
     }
 
     /** Das Rückdisplay: ein kleines, nicht privates Zweitdisplay. */
