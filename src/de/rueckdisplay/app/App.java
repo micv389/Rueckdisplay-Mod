@@ -38,6 +38,25 @@ public final class App extends Application {
     static boolean messages(Context c) { return prefs(c).getBoolean("messages", true); }
     static boolean messageText(Context c) { return prefs(c).getBoolean("messagetext", false); }
 
+    // Konfigurierbare Wischgesten hinten (komplett ohne Shizuku)
+    static final String G_CAMERA = "camera", G_NEXT = "next", G_PREV = "prev",
+            G_PICKER = "picker", G_SLEEP = "sleep", G_XIAOMI = "xiaomi", G_NONE = "none";
+    static String gestureRight(Context c) { return prefs(c).getString("g_right", G_CAMERA); }
+    static String gestureLeft(Context c) { return prefs(c).getString("g_left", G_NEXT); }
+    static String gestureUp(Context c) {
+        SharedPreferences p = prefs(c);
+        if (p.contains("g_up")) return p.getString("g_up", G_NONE);
+        return lockXiaomi(c) ? G_NONE : G_XIAOMI;
+    }
+    static String gestureDown(Context c) { return prefs(c).getString("g_down", G_PICKER); }
+
+    // Ruhezeit, Akku-Untergrenze & Lade-Anzeige
+    static boolean quietOn(Context c) { return prefs(c).getBoolean("quiet_on", false); }
+    static int quietStartMin(Context c) { return prefs(c).getInt("quiet_start", 23 * 60); }
+    static int quietEndMin(Context c) { return prefs(c).getInt("quiet_end", 6 * 60); }
+    static int lowBattLimit(Context c) { return prefs(c).getInt("low_batt", 0); }
+    static boolean chargeOverlay(Context c) { return prefs(c).getBoolean("charge_overlay", true); }
+
     static void log(final String s) {
         MAIN.post(new Runnable() { public void run() {
             LOG.append(new SimpleDateFormat("HH:mm:ss", Locale.GERMANY).format(new Date())).append("  ").append(s).append('\n');
