@@ -137,6 +137,7 @@ final class ContentView extends ViewGroup implements TextureView.SurfaceTextureL
         // Wichtig: ohne MATCH_PARENT rechnet WebView mit Seitenhöhe 0 und bleibt schwarz.
         stage.addView(web, 0, new FrameLayout.LayoutParams(-1, -1));
         web.setHapticFeedbackEnabled(false); // langes Drücken öffnet die Auswahl, kein Menü der Webseite
+        web.setLongClickable(false);
         web.setOnLongClickListener(new OnLongClickListener() { public boolean onLongClick(View v) { return true; }});
         web.setWebChromeClient(new WebChromeClient() {
             @Override public boolean onConsoleMessage(ConsoleMessage m) {
@@ -153,9 +154,11 @@ final class ContentView extends ViewGroup implements TextureView.SurfaceTextureL
             @Override public boolean shouldOverrideUrlLoading(WebView v, String url) { return false; }
             @Override public void onPageFinished(final WebView v, String url) {
                 if (scene.webUrl()) applyWebOptimize(v);
+                else applyLocalSceneEnv(v);
                 v.postDelayed(new Runnable() { public void run() {
                     if (v != web) return; // inzwischen geschlossen oder neu geladen
                     if (scene.webUrl()) applyWebOptimize(v);
+                    else applyLocalSceneEnv(v);
                     if (host != null) host.ready();
                     v.evaluateJavascript("innerWidth+'x'+innerHeight", new ValueCallback<String>() {
                         @Override public void onReceiveValue(String r) {
@@ -185,6 +188,38 @@ final class ContentView extends ViewGroup implements TextureView.SurfaceTextureL
      * - "soft" blendet Scrollbalken aus und strafft äußere Ränder.
      * - "focus" blendet zusätzlich Kopf-/Fußzeilen (header, footer, nav, .app-header) aus, damit der Kerninhalt das Display füllt.
      */
+    void refreshEnv() {
+        if (web != null && !scene.webUrl()) applyLocalSceneEnv(web);
+        if (clock != null) clock.refresh();
+    }
+
+    void showCharge(int pct, int watts) {
+        if (clock != null) clock.showCharge(pct, watts);
+    }
+
+    private void applyLocalSceneEnv(WebView v) {
+        if (v == null || scene.webUrl()) return;
+        Context c = getContext();
+        String cutoutCss = App.avoidCamera(c) ? "0%" : RearDevice.cutoutCssPercent(c);
+        String lang = Lang.german() ? "de" : "en";
+        String model = RearDevice.modelName();
+        String quotedEvents = org.json.JSONObject.quote(CountdownStore.toJson(c));
+        String quotedWeather = org.json.JSONObject.quote(WeatherStore.toEnvJson(c).toString());
+        String js = "(function(){"
+                + "try{"
+                + "var r=document.documentElement;"
+                + "r.style.setProperty('--bd-cutout-pct','" + cutoutCss + "');"
+                + "r.style.setProperty('--bd-lang','" + lang + "');"
+                + "r.dataset.bdModel=" + org.json.JSONObject.quote(model) + ";"
+                + "var env={cutoutPct:'" + cutoutCss + "',lang:'" + lang + "',model:" + org.json.JSONObject.quote(model) + "};"
+                + "try{ var ev=JSON.parse(" + quotedEvents + "); if(Array.isArray(ev)) env.events=ev; }catch(_){}"
+                + "try{ var w=JSON.parse(" + quotedWeather + "); if(w) env.weather=w; }catch(_){}"
+                + "if(typeof window.__bdApplyEnv==='function'){ window.__bdApplyEnv(env); }"
+                + "}catch(e){}"
+                + "})();";
+        v.evaluateJavascript(js, null);
+    }
+
     private void applyWebOptimize(WebView v) {
         if (v == null || !scene.webUrl()) return;
         final String opt = scene.optMode;
@@ -284,7 +319,7 @@ final class ContentView extends ViewGroup implements TextureView.SurfaceTextureL
         int sw = swap ? h : w, sh = swap ? w : h;
         if (web != null && scene.webUrl()) {
             FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) web.getLayoutParams();
-            int wantLeft = scene.safeArea ? Math.round(sw * Place.CAMERA) : 0;
+            int wantLeft = scene.safeArea ? Math.round(sw * RearDevice.cameraFraction(getContext())) : 0;
             if (lp.leftMargin != wantLeft) { lp.leftMargin = wantLeft; web.setLayoutParams(lp); }
         }
         stage.measure(MeasureSpec.makeMeasureSpec(sw, MeasureSpec.EXACTLY),
@@ -372,7 +407,7 @@ final class ContentView extends ViewGroup implements TextureView.SurfaceTextureL
     /** Das Display ist gedimmt: Schwarz mit grauer Uhr über alles legen. Beim Einschalten wieder weg. */
     void dim(boolean on) {
         if (on && night == null) {
-            night = new ClockView(getContext(), look, look.top(scene.clockTop), rot, App.avoidCamera(getContext()), true, App.aod(getContext()));
+            night = new ClockView(getContext(), look, look.top(scene.clockTop), rot, App.avoidCamera(getContext()), true, RearDevice.aodTextAllowed(getContext()));
             if (cards != null) night.lines(cards.lines());
             stage.addView(night, new FrameLayout.LayoutParams(-1, -1));
         } else if (!on && night != null) {
