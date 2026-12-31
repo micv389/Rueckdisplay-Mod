@@ -1,6 +1,6 @@
 <div align="center">
 
-![Backdisplay Titelbanner](bilder/banner-rueckdisplay-mod.jpg)
+![Rueckdisplay-Mod Titelbanner](bilder/banner-rueckdisplay-mod.jpg)
 
 
 # Rueckdisplay-Mod — Rückdisplay-App ohne Shizuku
@@ -16,6 +16,10 @@
 [![Android](https://img.shields.io/badge/Android-10%2B%20%7C%20HyperOS-ff6900?style=flat-square&logo=android&logoColor=white)](https://github.com/micv389/Rueckdisplay-Mod/releases)
 [![Ohne Shizuku](https://img.shields.io/badge/Einrichtung-Ohne%20Shizuku%20%26%20Root-10b981?style=flat-square)](#installation--einrichtung)
 [![Sprachen](https://img.shields.io/badge/Sprachen-Deutsch%20%7C%20English-0ea5e9?style=flat-square)](README.en.md)
+
+<br>
+
+[![Download](https://img.shields.io/badge/Download-Releases%20%26%20APKs-2563eb?style=for-the-badge&logo=github&logoColor=white)](https://github.com/micv389/Rueckdisplay-Mod/releases)
 
 Die leichte, unkomplizierte Rückdisplay-App für **Xiaomi 17 Pro, 17 Pro Max, 18 Pro und 18 Pro Max** — einfach installieren, einrichten und loslegen, ganz **ohne Shizuku oder Root**.
 
@@ -58,6 +62,7 @@ Die leichte, unkomplizierte Rückdisplay-App für **Xiaomi 17 Pro, 17 Pro Max, 1
 - **Web-/Server-Manager, eigene Dateien & Ordner:** Lokale Server-IPs (Home Assistant, ZimaOS usw.) und Webseiten direkt in der App verwalten (Auto-Zoom, *Sanft / Fokus / Aus*, Auto-Reload, dynamische Kamera-Safe-Area) — plus eigene Bilder, GIFs, Videos, HTML-Dateien oder ganze Ordner.
 - **Erweiterte Uhr & Lade-Anzeige:** 12 Schriften + Import eigener `.ttf`/`.otf`-Dateien, randgenaues **3×3-Positionsraster**, optionale **Sekunden** (im Wachzustand), **Akku-Symbol mit Prozent & Ladeleistung**, optionale **Wetter-Zeile** und kompakte 5-Sekunden-**Lade-Pille** beim Anstecken.
 - **Frei belegbare 4-Wege-Wischgesten:** Links, Rechts, Hoch und Runter frei wählbar (*Kamera, Nächste/Vorherige Szene, Screen-Wechsler, Display abdunkeln/AOD, Xiaomi-Anzeige* oder *Aus*); 0,42 s gedrückt halten öffnet überall ohne WebView-Textauswahl den Screen-Wechsler.
+- **1-Klick-In-App-Update & Push-Benachrichtigung:** Prüft automatisch GitHub Releases, meldet neue Versionen per Push und lädt & startet die neue APK direkt per Klick auf **Jetzt direkt updaten** über den nativen Android-Installer.
 - **HyperOS-Schutz, Ruhezeit, Akku-Schutz & Backup:** Aktives Zurückholen bei Überschreibung durch die Xiaomi-Uhr, **Nacht-Ruhezeit** (AOD aus), **Akku-Untergrenze** (`10–25 %`), **JSON-Backup** (Export/Import per Zwischenablage) und automatischer **6h-GitHub-Update-Check** mit nahtlosen Updates.
 
 ---
