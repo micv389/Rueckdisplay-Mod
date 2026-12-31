@@ -10,6 +10,11 @@ on:
         description: 'Versionsname (leer = automatisch aus AndroidManifest.xml)'
         required: false
         default: ''
+      attach_release:
+        description: 'APK auch bei manuellem Lauf direkt ans GitHub Release (Tag v<version>) anhängen'
+        required: false
+        type: boolean
+        default: true
 
 permissions:
   contents: write
@@ -136,6 +141,7 @@ jobs:
           ls -lh "release-assets/${APK_NAME}"
 
       - name: Build Google Play App Bundle (AAB via aapt2 + bundletool)
+        continue-on-error: true
         env:
           AAPT2_BIN: ${{ steps.sdk.outputs.aapt2 }}
           VERSION_NAME: ${{ steps.ver.outputs.name }}
@@ -184,10 +190,27 @@ jobs:
           name: Rueckdisplay-Mod-Play-AAB
           path: play-bundles/*.aab
 
+      - name: Write build summary
+        shell: bash
+        env:
+          VER: ${{ steps.ver.outputs.name }}
+        run: |
+          AAB_STAT="skipped"
+          [ -n "$(ls -A play-bundles/*.aab 2>/dev/null)" ] && AAB_STAT="success"
+          {
+            echo "### Rueckdisplay-Mod Release-Status (v${VER})"
+            echo ""
+            echo "| Artefakt | Status |"
+            echo "| :--- | :--- |"
+            echo "| Rueckdisplay-Mod APK | \`success\` |"
+            echo "| Play Store AAB (Artifact) | \`${AAB_STAT}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Upload APK to Tag Release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v') || github.event.inputs.attach_release == 'true'
         uses: softprops/action-gh-release@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
+          tag_name: v${{ steps.ver.outputs.name }}
           files: release-assets/*.apk
