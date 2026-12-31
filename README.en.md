@@ -1,6 +1,6 @@
 <div align="center">
 
-![Backdisplay Titelbanner](bilder/banner-rueckdisplay-mod.jpg)
+![Rueckdisplay-Mod Header Banner](bilder/banner-rueckdisplay-mod.jpg)
 
 # Rueckdisplay-Mod — Rear Display App Without Shizuku
 
@@ -15,6 +15,10 @@
 [![Android](https://img.shields.io/badge/Android-10%2B%20%7C%20HyperOS-ff6900?style=flat-square&logo=android&logoColor=white)](https://github.com/micv389/Rueckdisplay-Mod/releases)
 [![No Shizuku](https://img.shields.io/badge/Setup-No%20Shizuku%20%26%20No%20Root-10b981?style=flat-square)](#installation--setup)
 [![Languages](https://img.shields.io/badge/Languages-Deutsch%20%7C%20English-0ea5e9?style=flat-square)](README.md)
+
+<br>
+
+[![Download](https://img.shields.io/badge/Download-Releases%20%26%20APKs-2563eb?style=for-the-badge&logo=github&logoColor=white)](https://github.com/micv389/Rueckdisplay-Mod/releases)
 
 The lightweight, hassle-free rear display app for **Xiaomi 17 Pro, 17 Pro Max, 18 Pro, and 18 Pro Max** — just install, allow three permissions, and go, **without Shizuku or root**.
 
@@ -57,6 +61,7 @@ The lightweight, hassle-free rear display app for **Xiaomi 17 Pro, 17 Pro Max, 1
 - **Web/Server Manager, Own Files & Folders:** Manage local LAN server IPs (Home Assistant, ZimaOS, etc.) and websites right in the app (Auto-Zoom, *Soft / Focus / Off* modes, Auto-Reload, dynamic camera safe-area) — plus your own photos, GIFs, videos, HTML files, or entire folders.
 - **Upgraded Clock & Charging Pill:** 12 fonts + custom `.ttf`/`.otf` import, edge-safe **3×3 position grid**, optional **seconds** (awake only), **battery icon with percentage & wattage**, optional **weather line**, and a compact 5-second **charging pill** when plugged in.
 - **Customizable 4-Way Rear Gestures:** Freely assign Left, Right, Up, and Down swipes (*Camera, Next/Previous scene, Scene switcher, Dim/AOD, Xiaomi screen,* or *Off*); holding 0.42s opens the switcher cleanly without WebView text selection.
+- **1-Click In-App Update & Push Notification:** Automatically checks GitHub Releases, notifies on new versions, and downloads & opens the APK directly via Android's native installer when tapping **Update now**.
 - **HyperOS Protection, Quiet Hours, Battery Guard & Backup:** Active reclaim when HyperOS overlays Xiaomi's clock, nightly **quiet hours** (AOD off), **low-battery AOD cutoff** (`10–25%`), clipboard **JSON backup** (export/import), and automatic **6h GitHub update check** with seamless in-place updates.
 
 ---
