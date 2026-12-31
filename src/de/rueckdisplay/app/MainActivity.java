@@ -41,7 +41,7 @@ import java.util.Map;
  */
 public class MainActivity extends Page {
     private static final int PICK = 7, FOLDER = 8, REQ_LOCATION = 2;
-    static volatile String VERSION = "1.34";
+    static volatile String VERSION = "1.35";
     private static final List<String> LOOKS = Arrays.asList("fill", "cut", "player", "rot", "file", "web", "countdown", "weather");
     private static final int[] WEB_SCALES = {0, 50, 60, 70, 85, 100};
     private static final int[] WEB_RELOADS = {0, 15, 30, 60, 300};
@@ -253,8 +253,11 @@ public class MainActivity extends Page {
         btns.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams p1 = new LinearLayout.LayoutParams(0, -2, 1);
         p1.rightMargin = dp(8);
-        btns.addView(Ui.pill(this, t("Release öffnen", "View release"), true, new Runnable() { public void run() {
-            openReleaseUrl(rel.url);
+        String updBtnLbl = (rel.apkUrl != null && !rel.apkUrl.isEmpty())
+                ? t("Jetzt direkt updaten", "Update now")
+                : t("Release öffnen", "View release");
+        btns.addView(Ui.pill(this, updBtnLbl, true, new Runnable() { public void run() {
+            startDirectUpdate(rel);
         }}), p1);
         btns.addView(Ui.pill(this, t("Ausblenden", "Dismiss"), false, new Runnable() { public void run() {
             UpdateCheck.dismiss(MainActivity.this, rel.tag);
@@ -263,6 +266,74 @@ public class MainActivity extends Page {
         }}), new LinearLayout.LayoutParams(0, -2, 1));
         updateBanner.addView(btns, new LinearLayout.LayoutParams(-1, -2));
         updateBanner.setVisibility(View.VISIBLE);
+    }
+
+    private java.io.File pendingInstallApkFile;
+
+    private void startDirectUpdate(final UpdateCheck.Release rel) {
+        if (rel == null) return;
+        if (rel.apkUrl == null || rel.apkUrl.isEmpty()) {
+            openReleaseUrl(rel.url);
+            return;
+        }
+        startDirectApkUrl(rel.apkUrl, rel.tag, rel.url);
+    }
+
+    private void startDirectApkUrl(final String apkUrl, final String tag, final String fallbackUrl) {
+        Toast.makeText(this, t("Lade Update herunter…", "Downloading update…"), Toast.LENGTH_SHORT).show();
+        UpdateCheck.downloadApk(this, apkUrl, tag, new UpdateCheck.DownloadCallback() {
+            @Override public void onProgress(int pct, String text) {
+                if (pct == 25 || pct == 60 || pct == 90) {
+                    Toast.makeText(MainActivity.this, text, Toast.LENGTH_SHORT).show();
+                }
+            }
+            @Override public void onReady(java.io.File apkFile) {
+                if (isFinishing() || isDestroyed()) return;
+                if (!UpdateCheck.canInstallPackages(MainActivity.this)) {
+                    pendingInstallApkFile = apkFile;
+                    Toast.makeText(MainActivity.this,
+                            t("Bitte einmalig „Aus dieser Quelle zulassen“ aktivieren", "Please allow installing from this source once"),
+                            Toast.LENGTH_LONG).show();
+                    try {
+                        Intent perm = new Intent("android.settings.MANAGE_UNKNOWN_APP_SOURCES", Uri.parse("package:" + getPackageName()));
+                        startActivityForResult(perm, 9401);
+                    } catch (Throwable ignored) {
+                        launchApkFile(apkFile);
+                    }
+                    return;
+                }
+                launchApkFile(apkFile);
+            }
+            @Override public void onError(String message) {
+                if (isFinishing() || isDestroyed()) return;
+                Toast.makeText(MainActivity.this, t("Update-Download fehlgeschlagen: ", "Update download failed: ") + message, Toast.LENGTH_LONG).show();
+                if (fallbackUrl != null && !fallbackUrl.isEmpty()) openReleaseUrl(fallbackUrl);
+            }
+        });
+    }
+
+    private void launchApkFile(java.io.File apkFile) {
+        try {
+            startActivity(UpdateCheck.installIntent(this, apkFile));
+        } catch (Throwable t) {
+            Toast.makeText(this, t("Installer konnte nicht geöffnet werden", "Could not open installer"), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void handleUpdateIntent(Intent intent) {
+        if (intent == null) return;
+        String url = intent.getStringExtra(UpdateCheck.EXTRA_AUTO_APK_URL);
+        String tag = intent.getStringExtra(UpdateCheck.EXTRA_AUTO_APK_TAG);
+        if (url != null && url.startsWith("https://")) {
+            intent.removeExtra(UpdateCheck.EXTRA_AUTO_APK_URL);
+            startDirectApkUrl(url, tag != null ? tag : "", "");
+        }
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleUpdateIntent(intent);
     }
 
     private void openReleaseUrl(String url) {
@@ -363,7 +434,12 @@ public class MainActivity extends Page {
         Sheet q = new Sheet(this, t("Updates", "Updates"), summary);
         if (st.hasNewer() && st.release != null) {
             final UpdateCheck.Release rel = st.release;
-            q.button(t("Release öffnen", "View release"), true, new Runnable() { public void run() { openReleaseUrl(rel.url); }});
+            if (rel.apkUrl != null && !rel.apkUrl.isEmpty()) {
+                q.button(t("Jetzt direkt updaten", "Update now"), true, new Runnable() { public void run() { startDirectUpdate(rel); }});
+                q.row(t("GitHub Release im Browser öffnen", "Open GitHub Release in browser"), Ui.GRAY, false, new Runnable() { public void run() { openReleaseUrl(rel.url); }});
+            } else {
+                q.button(t("Release öffnen", "View release"), true, new Runnable() { public void run() { openReleaseUrl(rel.url); }});
+            }
             if (!st.isDismissed()) {
                 q.row(t("Hinweis für diese Version ausblenden", "Dismiss banner for this version"), Ui.GRAY, false, new Runnable() { public void run() {
                     UpdateCheck.dismiss(MainActivity.this, rel.tag);
@@ -1163,6 +1239,7 @@ public class MainActivity extends Page {
         if (permits != null) marks();
         readFolder(true);
         checkUpdates(false, null);
+        handleUpdateIntent(getIntent());
         if (WeatherStore.configured(this)) WeatherStore.refresh(this, false, new WeatherStore.Done() {
             @Override public void result(boolean ok, String msg) { if (ok) { phone.refreshEnv(); fillSceneExtras(); } }
         });
@@ -1482,6 +1559,14 @@ public class MainActivity extends Page {
     }
 
     @Override protected void onActivityResult(int q, int r, Intent d) {
+        if (q == 9401 && pendingInstallApkFile != null && pendingInstallApkFile.isFile()) {
+            if (UpdateCheck.canInstallPackages(this)) {
+                java.io.File f = pendingInstallApkFile;
+                pendingInstallApkFile = null;
+                launchApkFile(f);
+            }
+            return;
+        }
         if (r != RESULT_OK || d == null) return;
         if (q == FOLDER && d.getData() != null) {
             try { Folder.choose(this, d.getData()); }
