@@ -1,13 +1,13 @@
 <div align="center">
 
-![Rueckdisplay-Mod Header Banner](bilder/banner-rueckdisplay-mod.jpg)
+![Rueckdisplay-Mod Header Banner](bilder/banner-rueckdisplay-mod-en.jpg)
 
 # Rueckdisplay-Mod — Rear Display App Without Shizuku
 
 **[Deutsch](README.md)** · **[English](README.en.md)**
 
 ### Fork of *Dustnator/rueckdisplay* · 100% Shizuku-Free, Root-Free & Zero Extra Apps
-#### Dynamic 4-Device Adaptation · 15 Scenes (incl. Countdown Manager & Weather) · Web/Server Manager · 3×3 Clock · 4-Way Gestures · HyperOS Protection
+#### Dynamic 4-Device Adaptation · 15 Scenes (Countdown & Weather) · Web/Server Manager · 3×3 Clock · 1-Click In-App Updater · HyperOS Protection
 
 [![Release](https://img.shields.io/github/v/release/micv389/Rueckdisplay-Mod?include_prereleases&style=flat-square&color=3b82f6&label=Release)](https://github.com/micv389/Rueckdisplay-Mod/releases)
 [![Downloads](https://img.shields.io/github/downloads/micv389/Rueckdisplay-Mod/total?style=flat-square&color=8b5cf6&label=Downloads)](https://github.com/micv389/Rueckdisplay-Mod/releases)
@@ -52,7 +52,9 @@ The lightweight, hassle-free rear display app for **Xiaomi 17 Pro, 17 Pro Max, 1
 
 ---
 
-## Features (v1.32)
+## Features (v1.35)
+
+- **Dedicated Package ID (`de.micv.rueckdisplay`) & Android 15 (`targetSdkVersion 35`):** Zero package clash with the upstream app, reliable charging pill on plug-in, and dynamic version detection via Android's `PackageManager`.
 
 - **15 Built-in Scenes incl. Countdown & Weather:**
   - **12 interactive animations:** *Fox, Jellyfish, Star flight, Shooting stars, Galaxy, Silk ribbon, Northern lights, Winter night, Fireworks, Sky whale, Neon drive, Enchanted forest* + **Lava lamp**.
