@@ -1,5 +1,19 @@
 # Verlauf / Changelog
 
+## v1.35 (31.12.2026)
+
+### Deutsch
+- **1-Klick-In-App-APK-Update (`UpdateCheck.java`, `ApkUpdateProvider.java`, `MainActivity.java`, `AndroidManifest.xml`):**
+  - Ein Klick auf **Jetzt direkt updaten** im Update-Banner, im Update-Menü oder direkt in der Push-Benachrichtigung lädt die passende Release-APK automatisch in die App herunter und startet sofort den nativen Android-Installer (`ApkUpdateProvider` ohne AndroidX + `REQUEST_INSTALL_PACKAGES`).
+- **Lizenz, README & Workflow vereinheitlicht:**
+  - `LICENSE` um `Copyright (c) 2026 micv389 (Rueckdisplay-Mod)` ergänzt.
+  - Prominenter **Download**-Button (`Releases & APKs`) sowie Update-Beschreibung in `README.md` und `README.en.md` ergänzt, Titelbanner-Alt-Text korrigiert und Job-Timeout (`20 Min.`) in `.github/workflows/release-apk.yml` gesetzt.
+
+### English
+- **1-Click In-App APK Self-Updater (`UpdateCheck.java`, `ApkUpdateProvider.java`, `MainActivity.java`, `AndroidManifest.xml`):**
+  - Tapping **Update now** in the banner, update sheet, or push notification automatically downloads the release APK inside the app and launches Android's PackageInstaller (`ApkUpdateProvider` + `REQUEST_INSTALL_PACKAGES`).
+- **Unified license, READMEs & workflow:** Added `micv389` attribution to `LICENSE`, added the prominent **Download** button to both `README.md` and `README.en.md`, and added a 20-minute job timeout to `.github/workflows/release-apk.yml`.
+
 ## v1.34 (30.12.2026)
 
 ### Deutsch
