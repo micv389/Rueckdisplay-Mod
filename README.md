@@ -8,7 +8,7 @@
 **[Deutsch](README.md)** · **[English](README.en.md)**
 
 ### Fork von *Dustnator/rueckdisplay* · komplett ohne Shizuku, ohne Root & ohne Zusatz-Apps
-#### Dynamische 4-Geräte-Anpassung · 15 Szenen (inkl. Countdown-Manager & Wetter) · Web-/Server-Manager · 3×3-Uhr · 4-Wege-Gesten · HyperOS-Schutz
+#### Dynamische 4-Geräte-Anpassung · 15 Szenen (Countdown & Wetter) · Web-/Server-Manager · 3×3-Uhr · 1-Klick-In-App-Updater · HyperOS-Schutz
 
 [![Version](https://img.shields.io/github/v/release/micv389/Rueckdisplay-Mod?include_prereleases&style=flat-square&color=3b82f6&label=Version)](https://github.com/micv389/Rueckdisplay-Mod/releases)
 [![Downloads](https://img.shields.io/github/downloads/micv389/Rueckdisplay-Mod/total?style=flat-square&color=8b5cf6&label=Downloads)](https://github.com/micv389/Rueckdisplay-Mod/releases)
@@ -53,7 +53,9 @@ Die leichte, unkomplizierte Rückdisplay-App für **Xiaomi 17 Pro, 17 Pro Max, 1
 
 ---
 
-## Funktionsumfang (Stand v1.32)
+## Funktionsumfang (Stand v1.35)
+
+- **Eigene Paket-ID (`de.micv.rueckdisplay`) & Android 15 (`targetSdkVersion 35`):** Kein Paket-Konflikt mit dem Original, saubere Lade-Pille beim Anstecken und dynamische Versionserkennung direkt aus dem Android-`PackageManager`.
 
 - **15 eingebaute Szenen inkl. Countdown & Wetter:**
   - **12 interaktive Animationen:** *Fuchs, Quallen, Sternenflug, Sternschnuppen, Galaxie, Seidenband, Nordlicht, Winternacht, Feuerwerk, Himmelswal, Neonfahrt, Zauberwald* + **Lavalampe**.
